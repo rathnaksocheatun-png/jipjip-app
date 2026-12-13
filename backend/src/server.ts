@@ -19,14 +19,18 @@ app.get('/readyz',(_req,res)=>{
   res.status(ready?200:503).json({ready,dependencies:{supabase:ready}});
 });
 
-// Performs a real, read-only query to verify Supabase database connectivity.
+// Performs a read-only query and logs safe diagnostic details server-side only.
 app.get('/dbz',rateLimit({windowMs:60_000,limit:20,standardHeaders:true,legacyHeaders:false}),async(_req,res)=>{
   if(!supabaseAdmin)return res.status(503).json({ok:false,database:'not_configured'});
   try {
     const {error}=await supabaseAdmin.from('profiles').select('id').limit(1);
-    if(error)return res.status(503).json({ok:false,database:'unavailable'});
+    if(error) {
+      console.error('[dbz] Supabase query failed:', {code:error.code ?? 'unknown',message:error.message});
+      return res.status(503).json({ok:false,database:'unavailable'});
+    }
     return res.json({ok:true,database:'connected'});
-  } catch {
+  } catch (error) {
+    console.error('[dbz] Unexpected database check failure:',error instanceof Error?error.message:'unknown');
     return res.status(503).json({ok:false,database:'unavailable'});
   }
 });

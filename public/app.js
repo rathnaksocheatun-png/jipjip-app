@@ -55,6 +55,6 @@
     try{const session=JSON.parse(saved);const data=await api('/api/me',{headers:{Authorization:'Bearer '+session.access_token}});$('userEmail').textContent=data.user.email||'';$('userId').textContent='User ID: '+data.user.id;$('helloTitle').textContent=(data.profile?.full_name||data.user.email||'JiPJiP')+'!';}
     catch(error){$('userEmail').textContent=error.message;}
   });
-  if('serviceWorker' in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('/sw.js').catch(()=>{});
+  if('serviceWorker' in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('./sw.js').catch(()=>{});
   setLanguage('km');setMode('login');loadSession();
 })();

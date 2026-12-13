@@ -269,7 +269,7 @@ app.post('/api/chats/direct',requireAuth,async(req:AuthRequest,res)=>{
     const directIds=(directs||[]).map((c:any)=>c.id);
     if(directIds.length){
       const {data:shared}=await supabaseAdmin.from('conversation_members').select('conversation_id').eq('user_id',friendId).in('conversation_id',directIds);
-      if(shared?.length)return res.json({ok:true,conversationId:shared[0].conversation_id,existing:true});
+      const existingConversationId=shared?.[0]?.conversation_id;if(existingConversationId)return res.json({ok:true,conversationId:existingConversationId,existing:true});
     }
   }
   const {data:conversation,error:createError}=await supabaseAdmin.from('conversations').insert({kind:'direct',created_by:uid}).select('id').single();

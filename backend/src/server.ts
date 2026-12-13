@@ -81,6 +81,107 @@ app.get('/api/me',requireAuth,async(req:AuthRequest,res)=>{
   return res.json({user:{id:req.user!.id,email:req.user!.email},profile:data});
 });
 
+
+const friendRequestSchema=z.object({receiverId:z.string().uuid()});
+const friendActionSchema=z.object({action:z.enum(['accept','reject'])});
+const blockSchema=z.object({blockedId:z.string().uuid()});
+
+app.get('/api/friends',requireAuth,async(req:AuthRequest,res)=>{
+  if(!supabaseAdmin)return res.status(503).json({error:'Backend is not configured'});
+  const uid=req.user!.id;
+  const {data:links,error}=await supabaseAdmin.from('friendships').select('id,user_a,user_b,created_at').or(`user_a.eq.${uid},user_b.eq.${uid}`).order('created_at',{ascending:false});
+  if(error)return res.status(500).json({error:'Could not load friends'});
+  const ids=(links||[]).map((x:any)=>x.user_a===uid?x.user_b:x.user_a);
+  if(!ids.length)return res.json({friends:[]});
+  const {data:profiles, error:profileError}=await supabaseAdmin.from('profiles').select('id,username,full_name,avatar_url,province').in('id',ids);
+  if(profileError)return res.status(500).json({error:'Could not load friend profiles'});
+  const byId=new Map((profiles||[]).map((p:any)=>[p.id,p]));
+  return res.json({friends:(links||[]).map((x:any)=>({friendshipId:x.id,createdAt:x.created_at,profile:byId.get(x.user_a===uid?x.user_b:x.user_a)})).filter((x:any)=>x.profile)});
+});
+
+app.get('/api/friends/requests',requireAuth,async(req:AuthRequest,res)=>{
+  if(!supabaseAdmin)return res.status(503).json({error:'Backend is not configured'});
+  const uid=req.user!.id;
+  const {data:rows,error}=await supabaseAdmin.from('friend_requests').select('id,sender_id,receiver_id,status,created_at').eq('status','pending').or(`sender_id.eq.${uid},receiver_id.eq.${uid}`).order('created_at',{ascending:false});
+  if(error)return res.status(500).json({error:'Could not load friend requests'});
+  const ids=[...new Set((rows||[]).map((x:any)=>x.sender_id===uid?x.receiver_id:x.sender_id))];
+  const {data:profiles}=ids.length?await supabaseAdmin.from('profiles').select('id,username,full_name,avatar_url').in('id',ids):{data:[]};
+  const byId=new Map((profiles||[]).map((p:any)=>[p.id,p]));
+  return res.json({requests:(rows||[]).map((x:any)=>({id:x.id,direction:x.receiver_id===uid?'incoming':'outgoing',createdAt:x.created_at,profile:byId.get(x.sender_id===uid?x.receiver_id:x.sender_id)})).filter((x:any)=>x.profile)});
+});
+
+app.get('/api/friends/search',requireAuth,async(req:AuthRequest,res)=>{
+  if(!supabaseAdmin)return res.status(503).json({error:'Backend is not configured'});
+  const q=String(req.query.q||'').trim();
+  if(q.length<2)return res.status(400).json({error:'Enter at least 2 characters to search'});
+  if(q.length>80)return res.status(400).json({error:'Search is too long'});
+  let query=supabaseAdmin.from('profiles').select('id,username,full_name,avatar_url,province').neq('id',req.user!.id).limit(20);
+  if(/^[0-9a-f]{8}-[0-9a-f-]{27,}$/i.test(q))query=query.eq('id',q);
+  else query=query.or(`username.ilike.%${q.replace(/[,%()]/g,'') }%,full_name.ilike.%${q.replace(/[,%()]/g,'')}%`);
+  const {data,error}=await query;
+  if(error)return res.status(500).json({error:'Could not search users'});
+  return res.json({users:data||[]});
+});
+
+app.post('/api/friends/requests',requireAuth,async(req:AuthRequest,res)=>{
+  if(!supabaseAdmin)return res.status(503).json({error:'Backend is not configured'});
+  const parsed=friendRequestSchema.safeParse(req.body);
+  if(!parsed.success)return res.status(400).json({error:'Invalid receiver'});
+  const senderId=req.user!.id,receiverId=parsed.data.receiverId;
+  if(senderId===receiverId)return res.status(400).json({error:'You cannot add yourself'});
+  const {data:target}=await supabaseAdmin.from('profiles').select('id').eq('id',receiverId).maybeSingle();
+  if(!target)return res.status(404).json({error:'User not found'});
+  const {data:blocks}=await supabaseAdmin.from('blocks').select('blocker_id,blocked_id').or(`and(blocker_id.eq.${senderId},blocked_id.eq.${receiverId}),and(blocker_id.eq.${receiverId},blocked_id.eq.${senderId})`).limit(1);
+  if(blocks?.length)return res.status(403).json({error:'Friend request is unavailable'});
+  const a=senderId<receiverId?senderId:receiverId,b=senderId<receiverId?receiverId:senderId;
+  const {data:existingFriend}=await supabaseAdmin.from('friendships').select('id').eq('user_a',a).eq('user_b',b).maybeSingle();
+  if(existingFriend)return res.status(409).json({error:'You are already friends'});
+  const {data:existing}=await supabaseAdmin.from('friend_requests').select('id,sender_id,receiver_id,status').eq('status','pending').or(`and(sender_id.eq.${senderId},receiver_id.eq.${receiverId}),and(sender_id.eq.${receiverId},receiver_id.eq.${senderId})`).maybeSingle();
+  if(existing)return res.status(409).json({error:'A pending request already exists'});
+  const {data,error}=await supabaseAdmin.from('friend_requests').insert({sender_id:senderId,receiver_id:receiverId,status:'pending'}).select('id').single();
+  if(error)return res.status(500).json({error:'Could not send friend request'});
+  return res.status(201).json({ok:true,requestId:data.id});
+});
+
+app.patch('/api/friends/requests/:id',requireAuth,async(req:AuthRequest,res)=>{
+  if(!supabaseAdmin)return res.status(503).json({error:'Backend is not configured'});
+  const parsed=friendActionSchema.safeParse(req.body);
+  if(!parsed.success)return res.status(400).json({error:'Invalid action'});
+  const {data:request,error:readError}=await supabaseAdmin.from('friend_requests').select('id,sender_id,receiver_id,status').eq('id',req.params.id).maybeSingle();
+  if(readError||!request)return res.status(404).json({error:'Friend request not found'});
+  if(request.receiver_id!==req.user!.id||request.status!=='pending')return res.status(403).json({error:'This request cannot be changed'});
+  const nextStatus=parsed.data.action==='accept'?'accepted':'rejected';
+  const {data:updated,error}=await supabaseAdmin.from('friend_requests').update({status:nextStatus,responded_at:new Date().toISOString()}).eq('id',request.id).eq('status','pending').select('id').maybeSingle();
+  if(error||!updated)return res.status(409).json({error:'Request was already handled'});
+  if(nextStatus==='accepted'){
+    const a=request.sender_id<request.receiver_id?request.sender_id:request.receiver_id;
+    const b=request.sender_id<request.receiver_id?request.receiver_id:request.sender_id;
+    const {error:friendError}=await supabaseAdmin.from('friendships').upsert({user_a:a,user_b:b},{onConflict:'user_a,user_b',ignoreDuplicates:true});
+    if(friendError)return res.status(500).json({error:'Request accepted but friendship could not be created'});
+  }
+  return res.json({ok:true,status:nextStatus});
+});
+
+app.post('/api/friends/blocks',requireAuth,async(req:AuthRequest,res)=>{
+  if(!supabaseAdmin)return res.status(503).json({error:'Backend is not configured'});
+  const parsed=blockSchema.safeParse(req.body);
+  if(!parsed.success||parsed.data.blockedId===req.user!.id)return res.status(400).json({error:'Invalid user'});
+  const blockerId=req.user!.id,blockedId=parsed.data.blockedId;
+  const {error}=await supabaseAdmin.from('blocks').upsert({blocker_id:blockerId,blocked_id:blockedId},{onConflict:'blocker_id,blocked_id',ignoreDuplicates:true});
+  if(error)return res.status(500).json({error:'Could not block user'});
+  const a=blockerId<blockedId?blockerId:blockedId,b=blockerId<blockedId?blockedId:blockerId;
+  await supabaseAdmin.from('friendships').delete().eq('user_a',a).eq('user_b',b);
+  await supabaseAdmin.from('friend_requests').delete().or(`and(sender_id.eq.${blockerId},receiver_id.eq.${blockedId}),and(sender_id.eq.${blockedId},receiver_id.eq.${blockerId})`);
+  return res.json({ok:true});
+});
+
+app.delete('/api/friends/blocks/:userId',requireAuth,async(req:AuthRequest,res)=>{
+  if(!supabaseAdmin)return res.status(503).json({error:'Backend is not configured'});
+  const {error}=await supabaseAdmin.from('blocks').delete().eq('blocker_id',req.user!.id).eq('blocked_id',req.params.userId);
+  if(error)return res.status(500).json({error:'Could not unblock user'});
+  return res.json({ok:true});
+});
+
 app.use((_req,res)=>res.status(404).json({error:'Not found'}));
 app.use((err:unknown,_req:express.Request,res:express.Response,_next:express.NextFunction)=>{
   console.error('Unhandled API error',err instanceof Error?err.message:'unknown');

@@ -144,7 +144,7 @@
     try{
       const dataUrl=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=()=>reject(new Error('មិនអាចអានឯកសារបាន'));reader.readAsDataURL(file);});
       const base64=String(dataUrl).split(',')[1]||'';
-      await api('/api/chats/'+encodeURIComponent(currentChatId)+'/media',{method:'POST',body:JSON.stringify({kind,mimeType:file.type,dataBase64:base64,durationSeconds})});
+      await api('/api/chats/'+encodeURIComponent(currentChatId)+'/media',{method:'POST',body:JSON.stringify({kind,mimeType:file.type.split(';')[0],dataBase64:base64,durationSeconds})});
       await loadChatMessages();await loadChats();$('chatMediaStatus').textContent='បានផ្ញើរួចរាល់។';
     }catch(error){$('chatMediaStatus').textContent=error.message||'ផ្ញើមិនបានទេ។';}
   }

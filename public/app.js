@@ -2,7 +2,7 @@
   const cfg = window.JIPJIP_CONFIG || {};
   const apiBase = (cfg.API_BASE_URL || '').replace(/\/$/, '');
   const $ = id => document.getElementById(id);
-  let mode = 'login', lang = 'km', currentUser = null;
+  let mode = 'login', lang = 'km', currentUser = null, currentChatId = null;
   const words = {
     km:{welcomeTitle:'ស្វាគមន៍មកកាន់ JiPJiP',welcomeText:'ភ្ជាប់ទំនាក់ទំនងជាមួយមិត្តភក្តិរបស់អ្នក។',login:'ចូលគណនី',signup:'បង្កើតគណនី',fullName:'ឈ្មោះពេញ',email:'អ៊ីមែល',password:'ពាក្យសម្ងាត់',logout:'ចាកចេញ',authNote:'ការចុះឈ្មោះត្រូវការផ្ទៀងផ្ទាត់អ៊ីមែល។',yourSpace:'កន្លែងផ្ទាល់ខ្លួន',connected:'បានភ្ជាប់',starterTitle:'JiPJiP កំពុងរៀបចំ',starterText:'គណនី JiPJiP របស់អ្នកបានភ្ជាប់ហើយ។ ប្រើផ្នែកមិត្តភក្តិខាងក្រោម ដើម្បីស្វែងរកអ្នកប្រើប្រាស់ និងផ្ញើសំណើមិត្តភាព។',map:'ផែនទី',mapDesc:'ចែករំលែកទីតាំងដោយដៃ និងកំណត់ពេលផុតកំណត់។',friends:'មិត្តភក្តិ',friendsDesc:'ស្វែងរកមិត្តតាម Username ឬ User ID។',chat:'សារ',chatDesc:'ផ្ញើសារ រូបភាព និងសារសំឡេង។',notifications:'ការជូនដំណឹង',notificationsDesc:'គ្រប់គ្រងការជូនដំណឹងរបស់អ្នក។',comingSoon:'កំពុងរៀបចំ',friendsReady:'អាចប្រើបាន',account:'គណនី',refresh:'ធ្វើបច្ចុប្បន្នភាព'},
     en:{welcomeTitle:'Welcome to JiPJiP',welcomeText:'Stay connected with your friends.',login:'Log in',signup:'Create account',fullName:'Full name',email:'Email',password:'Password',logout:'Log out',authNote:'Sign-up requires email verification.',yourSpace:'YOUR SPACE',connected:'Connected',starterTitle:'JiPJiP is getting ready',starterText:'Your JiPJiP account is connected. Use the Friends section below to discover users and send friend requests.',map:'Map',mapDesc:'Share a one-time location with an expiry.',friends:'Friends',friendsDesc:'Find friends by username or user ID.',chat:'Chat',chatDesc:'Send text, images, and voice messages.',notifications:'Notifications',notificationsDesc:'Manage your notification preferences.',comingSoon:'Coming soon',friendsReady:'Available',account:'Account',refresh:'Refresh'}
@@ -104,7 +104,9 @@
       currentChatId=data.conversationId;
       $('chatPanel').classList.remove('hidden');
       $('chatMessageInput').disabled=false;$('chatMessageForm').querySelector('button').disabled=false;
-      await loadChats();await loadChatMessages();
+      await loadChats();
+      const chatsNow=await api('/api/chats');const activeChat=(chatsNow.chats||[]).find(c=>c.id===currentChatId);$('chatTitle').textContent=activeChat?chatPeerLabel(activeChat):'Chat';
+      await loadChatMessages();
       $('chatPanel').scrollIntoView({behavior:'smooth',block:'start'});
       $('chatMessageStatus').textContent='';
     }catch(error){$('friendsMessage').textContent=error.message;$('chatMessageStatus').textContent=error.message;}

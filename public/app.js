@@ -84,7 +84,7 @@
       const incoming=(requestsData.requests||[]).filter(x=>x.direction==='incoming');
       const outgoing=(requestsData.requests||[]).filter(x=>x.direction==='outgoing');
       requestsBox.innerHTML=[...incoming.map(x=>friendCard(x.profile,'<button class="accept" data-friend-action="accept" data-request-id="'+escapeHtml(x.id)+'">ទទួល</button><button data-friend-action="reject" data-request-id="'+escapeHtml(x.id)+'">បដិសេធ</button>')), ...outgoing.map(x=>friendCard(x.profile,'<span class="tiny muted">បានផ្ញើសំណើ</span>'))].join('')||'<p class="muted tiny">មិនទាន់មានសំណើមិត្តភាពទេ។</p>';
-      friendsBox.innerHTML=(friendsData.friends||[]).map(x=>friendCard(x.profile,'<button data-remove-friend="'+escapeHtml(x.profile.id)+'">លុបមិត្ត</button><button data-block-user="'+escapeHtml(x.profile.id)+'">ប្លុក</button>')).join('')||'<p class="muted tiny">មិនទាន់មានមិត្តភក្តិទេ។</p>';
+      friendsBox.innerHTML=(friendsData.friends||[]).map(x=>friendCard(x.profile,'<button data-remove-friend="'+escapeHtml(x.profile.id)+'">លុបមិត្ត</button><button data-block-user="'+escapeHtml(x.profile.id)+'">ប្លុក</button><button data-report-user="'+escapeHtml(x.profile.id)+'">រាយការណ៍</button>')).join('')||'<p class="muted tiny">មិនទាន់មានមិត្តភក្តិទេ។</p>';
     }catch(error){requestsBox.innerHTML='<p class="muted tiny">មិនអាចផ្ទុកសំណើបាន៖ '+escapeHtml(error.message)+'</p>';friendsBox.innerHTML='<p class="muted tiny">មិនអាចផ្ទុកមិត្តភក្តិបាន។</p>';}
   }
   $('friendSearchForm').addEventListener('submit',async e=>{
@@ -92,7 +92,7 @@
     box.innerHTML='<p class="muted tiny">កំពុងស្វែងរក...</p>';
     try{
       const data=await api('/api/friends/search?q='+encodeURIComponent(q));
-      box.innerHTML=(data.users||[]).map(profile=>friendCard(profile,'<button data-add-friend="'+escapeHtml(profile.id)+'">បន្ថែមមិត្ត</button><button data-block-user="'+escapeHtml(profile.id)+'">ប្លុក</button>')).join('')||'<p class="muted tiny">រកមិនឃើញអ្នកប្រើប្រាស់ទេ។</p>';
+      box.innerHTML=(data.users||[]).map(profile=>friendCard(profile,'<button data-add-friend="'+escapeHtml(profile.id)+'">បន្ថែមមិត្ត</button><button data-block-user="'+escapeHtml(profile.id)+'">ប្លុក</button><button data-report-user="'+escapeHtml(profile.id)+'">រាយការណ៍</button>')).join('')||'<p class="muted tiny">រកមិនឃើញអ្នកប្រើប្រាស់ទេ។</p>';
       $('friendsMessage').textContent='រកឃើញ '+(data.users||[]).length+' នាក់។';
     }catch(error){box.innerHTML='<p class="muted tiny">'+escapeHtml(error.message)+'</p>';}
   });
@@ -105,9 +105,21 @@
   async function handleFriendModeration(e){
     const remove=e.target.closest('[data-remove-friend]');
     const block=e.target.closest('[data-block-user]');
-    const btn=remove||block;if(!btn)return;
-    const userId=remove?remove.dataset.removeFriend:block.dataset.blockUser;
-    const action=remove?'remove':'block';
+    const report=e.target.closest('[data-report-user]');
+    const btn=remove||block||report;if(!btn)return;
+    const userId=remove?remove.dataset.removeFriend:(block?block.dataset.blockUser:report.dataset.reportUser);
+    const action=remove?'remove':(block?'block':'report');
+    if(action==='report'){
+      const description=window.prompt('សូមពិពណ៌នាមូលហេតុរាយការណ៍ (កុំបញ្ចូលព័ត៌មានសម្ងាត់)។');
+      if(description===null)return;
+      if(!description.trim()){ $('friendsMessage').textContent='សូមបញ្ចូលមូលហេតុរាយការណ៍។'; return; }
+      btn.disabled=true;
+      try{
+        await api('/api/reports',{method:'POST',body:JSON.stringify({reportedUserId:userId,category:'other',description:description.trim()})});
+        $('friendsMessage').textContent='បានផ្ញើរបាយការណ៍ទៅកាន់ក្រុមការងារ JiPJiP ហើយ។';
+      }catch(error){$('friendsMessage').textContent=error.message;btn.disabled=false;}
+      return;
+    }
     if(!window.confirm(action==='remove'?'តើអ្នកចង់លុបមិត្តនេះមែនទេ?':'តើអ្នកចង់ប្លុកអ្នកប្រើប្រាស់នេះមែនទេ?'))return;
     btn.disabled=true;
     try{

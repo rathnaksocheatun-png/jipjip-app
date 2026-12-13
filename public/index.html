@@ -24,6 +24,14 @@
 <section id="app" class="hidden">
   <div class="greeting"><div><p class="eyebrow" data-i18n="yourSpace">កន្លែងផ្ទាល់ខ្លួន</p><h1 id="helloTitle">សួស្តី!</h1></div><span class="status-dot">● <span data-i18n="connected">បានភ្ជាប់</span></span></div>
   <div class="notice"><strong data-i18n="starterTitle">JiPJiP កំពុងរៀបចំ</strong><p data-i18n="starterText">នេះជាគ្រោងកម្មវិធីដំបូង។ មុខងារមិត្តភក្តិ Chat និងផែនទីនឹងត្រូវភ្ជាប់ជាបន្តបន្ទាប់។</p></div>
+  <section class="panel friends-panel" id="friendsPanel">
+    <div class="friends-heading"><div><p class="eyebrow">JI PJIP SOCIAL</p><h2>👥 មិត្តភក្តិ</h2></div><button id="reloadFriends" class="secondary" type="button">ធ្វើបច្ចុប្បន្នភាព</button></div>
+    <form id="friendSearchForm" class="friend-search"><input id="friendSearchInput" type="search" minlength="2" maxlength="80" placeholder="ស្វែងរកតាម Username ឬ User ID" required><button class="primary" type="submit">ស្វែងរក</button></form>
+    <p id="friendsMessage" class="message" role="status" aria-live="polite"></p>
+    <div class="friends-columns"><div><h3>លទ្ធផលស្វែងរក</h3><div id="friendSearchResults" class="friend-list"><p class="muted tiny">បញ្ចូលពាក្យស្វែងរក ដើម្បីរកអ្នកប្រើប្រាស់។</p></div></div>
+    <div><h3>សំណើមិត្តភាព</h3><div id="friendRequestsList" class="friend-list"><p class="muted tiny">កំពុងផ្ទុក...</p></div></div>
+    <div><h3>មិត្តភក្តិរបស់ខ្ញុំ</h3><div id="friendsList" class="friend-list"><p class="muted tiny">កំពុងផ្ទុក...</p></div></div></div>
+  </section>
   <div class="quick-grid">
     <article class="feature"><span class="feature-icon">🗺️</span><h2 data-i18n="map">ផែនទី</h2><p data-i18n="mapDesc">ចែករំលែកទីតាំងដោយដៃ និងកំណត់ពេលផុតកំណត់។</p><span class="chip" data-i18n="comingSoon">កំពុងរៀបចំ</span></article>
     <article class="feature"><span class="feature-icon">👥</span><h2 data-i18n="friends">មិត្តភក្តិ</h2><p data-i18n="friendsDesc">ស្វែងរកមិត្តតាម Username ឬ User ID។</p><span class="chip" data-i18n="comingSoon">កំពុងរៀបចំ</span></article>

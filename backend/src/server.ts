@@ -1,4 +1,5 @@
 import express from 'express';
+import { randomUUID } from 'node:crypto';
 import cors from 'cors';
 import helmet from 'helmet';
 import rateLimit from 'express-rate-limit';
@@ -11,7 +12,7 @@ const app=express();
 app.disable('x-powered-by');
 app.use(helmet());
 app.use(cors({origin:env.APP_ORIGIN,methods:['GET','POST','PATCH','DELETE'],allowedHeaders:['Content-Type','Authorization']}));
-app.use(express.json({limit:'1mb'}));
+app.use(express.json({limit:'12mb'}));
 app.use('/api',rateLimit({windowMs:60_000,limit:100,standardHeaders:true,legacyHeaders:false}));
 
 const authLimiter=rateLimit({windowMs:15*60_000,limit:10,standardHeaders:true,legacyHeaders:false,message:{error:'Too many authentication attempts. Please try again later.'}});
@@ -279,15 +280,36 @@ app.post('/api/chats/direct',requireAuth,async(req:AuthRequest,res)=>{
   return res.status(201).json({ok:true,conversationId:conversation.id,existing:false});
 });
 
+const sendMediaSchema=z.object({kind:z.enum(['image','audio']),mimeType:z.string().max(100),dataBase64:z.string().min(1).max(11_200_000),durationSeconds:z.number().int().min(0).max(3600).optional()});
+const mediaTypes:Record<string,{ext:string;maxBytes:number}>={'image/jpeg':{ext:'jpg',maxBytes:5*1024*1024},'image/png':{ext:'png',maxBytes:5*1024*1024},'image/webp':{ext:'webp',maxBytes:5*1024*1024},'image/gif':{ext:'gif',maxBytes:5*1024*1024},'audio/mp4':{ext:'m4a',maxBytes:8*1024*1024},'audio/webm':{ext:'webm',maxBytes:8*1024*1024},'audio/ogg':{ext:'ogg',maxBytes:8*1024*1024},'audio/mpeg':{ext:'mp3',maxBytes:8*1024*1024}};
+async function signedMediaUrl(path:string){const {data,error}=await supabaseAdmin!.storage.from('chat-media').createSignedUrl(path,3600);return error?null:data.signedUrl;}
+app.post('/api/chats/:id/media',requireAuth,async(req:AuthRequest,res)=>{
+ if(!supabaseAdmin)return res.status(503).json({error:'Backend is not configured'});
+ const id=z.string().uuid().safeParse(req.params.id),parsed=sendMediaSchema.safeParse(req.body);
+ if(!id.success||!parsed.success)return res.status(400).json({error:'Invalid media upload'});
+ if(!await isChatMember(id.data,req.user!.id))return res.status(403).json({error:'You are not a member of this chat'});
+ const input=parsed.data,allowed=mediaTypes[input.mimeType];
+ if(!allowed||!input.mimeType.startsWith(input.kind+'/'))return res.status(400).json({error:'Unsupported file type'});
+ const buffer=Buffer.from(input.dataBase64,'base64');
+ if(!buffer.length||buffer.length>allowed.maxBytes)return res.status(413).json({error:'File is too large'});
+ const path=id.data+'/'+req.user!.id+'/'+randomUUID()+'.'+allowed.ext;
+ const {error:uploadError}=await supabaseAdmin.storage.from('chat-media').upload(path,buffer,{contentType:input.mimeType,upsert:false});
+ if(uploadError){console.error('[chat/media] storage upload failed:',uploadError.message);return res.status(500).json({error:'Could not upload media. Check chat-media storage setup.'});}
+ const {data,error}=await supabaseAdmin.from('messages').insert({conversation_id:id.data,sender_id:req.user!.id,kind:input.kind,media_path:path,duration_seconds:input.kind==='audio'?(input.durationSeconds||0):null}).select('id,sender_id,kind,media_path,duration_seconds,created_at').single();
+ if(error){await supabaseAdmin.storage.from('chat-media').remove([path]);return res.status(500).json({error:'Could not save media message'});}
+ const url=await signedMediaUrl(path);
+ return res.status(201).json({ok:true,message:{...data,mediaUrl:url}});
+});
 app.get('/api/chats/:id/messages',requireAuth,async(req:AuthRequest,res)=>{
   if(!supabaseAdmin)return res.status(503).json({error:'Backend is not configured'});
   const id=z.string().uuid().safeParse(req.params.id);
   if(!id.success)return res.status(400).json({error:'Invalid chat'});
   if(!await isChatMember(id.data,req.user!.id))return res.status(403).json({error:'You are not a member of this chat'});
   const parsedLimit=z.coerce.number().int().min(1).max(100).catch(50).parse(req.query.limit);
-  const {data,error}=await supabaseAdmin.from('messages').select('id,sender_id,kind,body,created_at,reply_to').eq('conversation_id',id.data).is('deleted_for_everyone_at',null).order('created_at',{ascending:true}).limit(parsedLimit);
+  const {data,error}=await supabaseAdmin.from('messages').select('id,sender_id,kind,body,media_path,duration_seconds,created_at,reply_to').eq('conversation_id',id.data).is('deleted_for_everyone_at',null).order('created_at',{ascending:true}).limit(parsedLimit);
   if(error)return res.status(500).json({error:'Could not load messages'});
-  return res.json({messages:data||[]});
+  const messages=await Promise.all((data||[]).map(async(m:any)=>({...m,mediaUrl:m.media_path?await signedMediaUrl(m.media_path):null})));
+  return res.json({messages});
 });
 
 app.post('/api/chats/:id/messages',requireAuth,async(req:AuthRequest,res)=>{

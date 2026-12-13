@@ -183,6 +183,20 @@ app.patch('/api/friends/requests/:id',requireAuth,async(req:AuthRequest,res)=>{
   return res.json({ok:true,status:nextStatus});
 });
 
+
+app.delete('/api/friends/:userId',requireAuth,async(req:AuthRequest,res)=>{
+  if(!supabaseAdmin)return res.status(503).json({error:'Backend is not configured'});
+  const otherId=z.string().uuid().safeParse(req.params.userId);
+  if(!otherId.success||otherId.data===req.user!.id)return res.status(400).json({error:'Invalid friend'});
+  const currentId=req.user!.id;
+  const a=currentId<otherId.data?currentId:otherId.data;
+  const b=currentId<otherId.data?otherId.data:currentId;
+  const {data,error}=await supabaseAdmin.from('friendships').delete().eq('user_a',a).eq('user_b',b).select('id').maybeSingle();
+  if(error)return res.status(500).json({error:'Could not remove friend'});
+  if(!data)return res.status(404).json({error:'Friendship not found'});
+  return res.json({ok:true});
+});
+
 app.post('/api/friends/blocks',requireAuth,async(req:AuthRequest,res)=>{
   if(!supabaseAdmin)return res.status(503).json({error:'Backend is not configured'});
   const parsed=blockSchema.safeParse(req.body);

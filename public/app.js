@@ -11,7 +11,7 @@
   function message(text, good=false){$('authMessage').style.color=good?'#168c66':'#b34a43';$('authMessage').textContent=text;}
   function setMode(next){mode=next;$('nameWrap').classList.toggle('hidden',mode==='login');$('showLogin').classList.toggle('active',mode==='login');$('showSignup').classList.toggle('active',mode==='signup');$('submitAuth').textContent=say(mode);$('password').autocomplete=mode==='login'?'current-password':'new-password';message('');}
   function setLanguage(next){lang=next;document.documentElement.lang=lang;$('languageBtn').textContent=lang==='km'?'English':'ខ្មែរ';document.querySelectorAll('[data-i18n]').forEach(el=>el.textContent=say(el.dataset.i18n));$('submitAuth').textContent=say(mode);}
-  function showSession(user){currentUser=user;$('welcome').classList.add('hidden');$('app').classList.remove('hidden');$('logoutBtn').classList.remove('hidden');$('userEmail').textContent=user.email||'';$('userId').textContent='User ID: '+user.id;$('helloTitle').textContent=(user.user_metadata?.full_name||user.email||'JiPJiP')+'!';loadFriends();}
+  function showSession(user){currentUser=user;$('welcome').classList.add('hidden');$('app').classList.remove('hidden');$('logoutBtn').classList.remove('hidden');$('userEmail').textContent=user.email||'';$('userId').textContent='User ID: '+user.id;$('helloTitle').textContent=(user.user_metadata?.full_name||user.email||'JiPJiP')+'!';loadProfile();loadFriends();}
   function clearSession(){currentUser=null;sessionStorage.removeItem('jipjip_session');$('app').classList.add('hidden');$('welcome').classList.remove('hidden');$('logoutBtn').classList.add('hidden');}
   async function api(path, options={}) {
     const saved=sessionStorage.getItem('jipjip_session');
@@ -52,10 +52,20 @@
     finally{$('submitAuth').disabled=false;}
   });
   $('logoutBtn').addEventListener('click',()=>{clearSession();message(lang==='km'?'បានចាកចេញពីគណនី។':'You have logged out.',true);});
+  async function loadProfile(){
+    try{const data=await api('/api/me');const p=data.profile||{};$('profileFullName').value=p.full_name||'';$('profileUsername').value=p.username||'';$('profileBio').value=p.bio||'';$('profileProvince').value=p.province||'';$('userEmail').textContent=data.user.email||'';$('userId').textContent='User ID: '+data.user.id;}
+    catch(error){$('profileMessage').textContent=error.message;}
+  }
+  $('profileForm').addEventListener('submit',async e=>{
+    e.preventDefault();const button=$('saveProfile');button.disabled=true;$('profileMessage').textContent='';
+    try{const data=await api('/api/me/profile',{method:'PATCH',body:JSON.stringify({fullName:$('profileFullName').value.trim(),username:$('profileUsername').value.trim(),bio:$('profileBio').value.trim(),province:$('profileProvince').value.trim()})});$('helloTitle').textContent=(data.profile.full_name||'JiPJiP')+'!';$('profileMessage').style.color='#168c66';$('profileMessage').textContent='បានរក្សាទុក Profile ជោគជ័យ។';}
+    catch(error){$('profileMessage').style.color='#b34a43';$('profileMessage').textContent=error.message;}
+    finally{button.disabled=false;}
+  });
   $('refreshProfile').addEventListener('click',async()=>{
     const saved=sessionStorage.getItem('jipjip_session');
     if(!saved){message(lang==='km'?'សូមចូលគណនីជាមុន។':'Please log in first.');return;}
-    try{const session=JSON.parse(saved);const data=await api('/api/me',{headers:{Authorization:'Bearer '+session.access_token}});$('userEmail').textContent=data.user.email||'';$('userId').textContent='User ID: '+data.user.id;$('helloTitle').textContent=(data.profile?.full_name||data.user.email||'JiPJiP')+'!';}
+    try{const session=JSON.parse(saved);const data=await api('/api/me',{headers:{Authorization:'Bearer '+session.access_token}});$('userEmail').textContent=data.user.email||'';$('userId').textContent='User ID: '+data.user.id;await loadProfile();$('helloTitle').textContent=(data.profile?.full_name||data.user.email||'JiPJiP')+'!';}
     catch(error){$('userEmail').textContent=error.message;}
   });
 

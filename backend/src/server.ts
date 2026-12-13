@@ -217,6 +217,89 @@ app.delete('/api/friends/blocks/:userId',requireAuth,async(req:AuthRequest,res)=
   return res.json({ok:true});
 });
 
+
+const directChatSchema=z.object({friendId:z.string().uuid()});
+const sendMessageSchema=z.object({body:z.string().trim().min(1).max(4000)});
+
+async function isChatMember(conversationId:string,userId:string){
+  const {data,error}=await supabaseAdmin!.from('conversation_members').select('conversation_id').eq('conversation_id',conversationId).eq('user_id',userId).maybeSingle();
+  return !error&&Boolean(data);
+}
+
+app.get('/api/chats',requireAuth,async(req:AuthRequest,res)=>{
+  if(!supabaseAdmin)return res.status(503).json({error:'Backend is not configured'});
+  const uid=req.user!.id;
+  const {data:members,error}=await supabaseAdmin.from('conversation_members').select('conversation_id,member_role,joined_at').eq('user_id',uid).order('joined_at',{ascending:false});
+  if(error)return res.status(500).json({error:'Could not load chats'});
+  const ids=(members||[]).map((m:any)=>m.conversation_id);
+  if(!ids.length)return res.json({chats:[]});
+  const {data:conversations,error:convError}=await supabaseAdmin.from('conversations').select('id,kind,title,created_at').in('id',ids).order('created_at',{ascending:false});
+  if(convError)return res.status(500).json({error:'Could not load conversations'});
+  const {data:allMembers,error:memberError}=await supabaseAdmin.from('conversation_members').select('conversation_id,user_id').in('conversation_id',ids);
+  if(memberError)return res.status(500).json({error:'Could not load chat members'});
+  const otherIds=[...new Set((allMembers||[]).filter((m:any)=>m.user_id!==uid).map((m:any)=>m.user_id))];
+  const {data:profiles,error:profileError}=otherIds.length?await supabaseAdmin.from('profiles').select('id,username,full_name,avatar_url').in('id',otherIds):{data:[],error:null};
+  if(profileError)return res.status(500).json({error:'Could not load chat profiles'});
+  const profileById=new Map((profiles||[]).map((p:any)=>[p.id,p]));
+  const memberByConversation=new Map<string,any[]>();
+  for(const m of allMembers||[]){const list=memberByConversation.get(m.conversation_id)||[];list.push(m);memberByConversation.set(m.conversation_id,list);}
+  const chats=await Promise.all((conversations||[]).map(async(c:any)=>{
+    const others=(memberByConversation.get(c.id)||[]).filter((m:any)=>m.user_id!==uid).map((m:any)=>profileById.get(m.user_id)).filter(Boolean);
+    const {data:last}=await supabaseAdmin!.from('messages').select('id,body,kind,created_at,sender_id').eq('conversation_id',c.id).is('deleted_for_everyone_at',null).order('created_at',{ascending:false}).limit(1).maybeSingle();
+    return {id:c.id,kind:c.kind,title:c.title,others,lastMessage:last||null};
+  }));
+  return res.json({chats});
+});
+
+app.post('/api/chats/direct',requireAuth,async(req:AuthRequest,res)=>{
+  if(!supabaseAdmin)return res.status(503).json({error:'Backend is not configured'});
+  const parsed=directChatSchema.safeParse(req.body);
+  if(!parsed.success)return res.status(400).json({error:'Invalid friend'});
+  const uid=req.user!.id,friendId=parsed.data.friendId;
+  if(uid===friendId)return res.status(400).json({error:'Cannot start a chat with yourself'});
+  const a=uid<friendId?uid:friendId,b=uid<friendId?friendId:uid;
+  const {data:friendship}=await supabaseAdmin.from('friendships').select('id').eq('user_a',a).eq('user_b',b).maybeSingle();
+  if(!friendship)return res.status(403).json({error:'Chat is available only between confirmed friends'});
+  const {data:blocks}=await supabaseAdmin.from('blocks').select('blocker_id').or(`and(blocker_id.eq.${uid},blocked_id.eq.${friendId}),and(blocker_id.eq.${friendId},blocked_id.eq.${uid})`).limit(1);
+  if(blocks?.length)return res.status(403).json({error:'Chat is unavailable'});
+  const {data:mine}=await supabaseAdmin.from('conversation_members').select('conversation_id').eq('user_id',uid);
+  const conversationIds=(mine||[]).map((m:any)=>m.conversation_id);
+  if(conversationIds.length){
+    const {data:directs}=await supabaseAdmin.from('conversations').select('id').in('id',conversationIds).eq('kind','direct');
+    const directIds=(directs||[]).map((c:any)=>c.id);
+    if(directIds.length){
+      const {data:shared}=await supabaseAdmin.from('conversation_members').select('conversation_id').eq('user_id',friendId).in('conversation_id',directIds);
+      if(shared?.length)return res.json({ok:true,conversationId:shared[0].conversation_id,existing:true});
+    }
+  }
+  const {data:conversation,error:createError}=await supabaseAdmin.from('conversations').insert({kind:'direct',created_by:uid}).select('id').single();
+  if(createError||!conversation)return res.status(500).json({error:'Could not create chat'});
+  const {error:membersError}=await supabaseAdmin.from('conversation_members').insert([{conversation_id:conversation.id,user_id:uid,member_role:'member'},{conversation_id:conversation.id,user_id:friendId,member_role:'member'}]);
+  if(membersError){await supabaseAdmin.from('conversations').delete().eq('id',conversation.id);return res.status(500).json({error:'Could not add chat members'});}
+  return res.status(201).json({ok:true,conversationId:conversation.id,existing:false});
+});
+
+app.get('/api/chats/:id/messages',requireAuth,async(req:AuthRequest,res)=>{
+  if(!supabaseAdmin)return res.status(503).json({error:'Backend is not configured'});
+  const id=z.string().uuid().safeParse(req.params.id);
+  if(!id.success)return res.status(400).json({error:'Invalid chat'});
+  if(!await isChatMember(id.data,req.user!.id))return res.status(403).json({error:'You are not a member of this chat'});
+  const parsedLimit=z.coerce.number().int().min(1).max(100).catch(50).parse(req.query.limit);
+  const {data,error}=await supabaseAdmin.from('messages').select('id,sender_id,kind,body,created_at,reply_to').eq('conversation_id',id.data).is('deleted_for_everyone_at',null).order('created_at',{ascending:true}).limit(parsedLimit);
+  if(error)return res.status(500).json({error:'Could not load messages'});
+  return res.json({messages:data||[]});
+});
+
+app.post('/api/chats/:id/messages',requireAuth,async(req:AuthRequest,res)=>{
+  if(!supabaseAdmin)return res.status(503).json({error:'Backend is not configured'});
+  const id=z.string().uuid().safeParse(req.params.id),parsed=sendMessageSchema.safeParse(req.body);
+  if(!id.success||!parsed.success)return res.status(400).json({error:'Message must contain 1-4000 characters'});
+  if(!await isChatMember(id.data,req.user!.id))return res.status(403).json({error:'You are not a member of this chat'});
+  const {data,error}=await supabaseAdmin.from('messages').insert({conversation_id:id.data,sender_id:req.user!.id,kind:'text',body:parsed.data.body}).select('id,sender_id,kind,body,created_at').single();
+  if(error)return res.status(500).json({error:'Could not send message'});
+  return res.status(201).json({ok:true,message:data});
+});
+
 const reportSchema=z.object({
   reportedUserId:z.string().uuid().optional(),
   category:z.enum(['spam','harassment','impersonation','inappropriate','other']),

@@ -217,6 +217,33 @@ app.delete('/api/friends/blocks/:userId',requireAuth,async(req:AuthRequest,res)=
   return res.json({ok:true});
 });
 
+const reportSchema=z.object({
+  reportedUserId:z.string().uuid().optional(),
+  category:z.enum(['spam','harassment','impersonation','inappropriate','other']),
+  description:z.string().trim().max(1000).optional()
+});
+
+app.post('/api/reports',requireAuth,async(req:AuthRequest,res)=>{
+  if(!supabaseAdmin)return res.status(503).json({error:'Backend is not configured'});
+  const parsed=reportSchema.safeParse(req.body);
+  if(!parsed.success)return res.status(400).json({error:'Invalid report'});
+  const reporterId=req.user!.id;
+  const reportedUserId=parsed.data.reportedUserId;
+  if(reportedUserId===reporterId)return res.status(400).json({error:'You cannot report yourself'});
+  if(reportedUserId){
+    const {data:target,error:targetError}=await supabaseAdmin.from('profiles').select('id').eq('id',reportedUserId).maybeSingle();
+    if(targetError||!target)return res.status(404).json({error:'Reported user not found'});
+  }
+  const {data,error}=await supabaseAdmin.from('reports').insert({
+    reporter_id:reporterId,
+    reported_user_id:reportedUserId||null,
+    category:parsed.data.category,
+    description:parsed.data.description||null
+  }).select('id,category,status,created_at').single();
+  if(error)return res.status(500).json({error:'Could not submit report'});
+  return res.status(201).json({ok:true,report:data});
+});
+
 app.use((_req,res)=>res.status(404).json({error:'Not found'}));
 app.use((err:unknown,_req:express.Request,res:express.Response,_next:express.NextFunction)=>{
   console.error('Unhandled API error',err instanceof Error?err.message:'unknown');

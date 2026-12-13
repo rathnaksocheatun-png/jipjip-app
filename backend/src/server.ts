@@ -82,6 +82,27 @@ app.get('/api/me',requireAuth,async(req:AuthRequest,res)=>{
 });
 
 
+const profileUpdateSchema=z.object({
+  fullName:z.string().trim().min(1).max(80),
+  username:z.string().trim().toLowerCase().regex(/^[a-z0-9_]{4,20}$/).or(z.literal('')).optional(),
+  bio:z.string().trim().max(300).optional(),
+  province:z.string().trim().max(100).optional()
+});
+app.patch('/api/me/profile',requireAuth,async(req:AuthRequest,res)=>{
+  if(!supabaseAdmin)return res.status(503).json({error:'Backend is not configured'});
+  const parsed=profileUpdateSchema.safeParse(req.body);
+  if(!parsed.success)return res.status(400).json({error:'សូមពិនិត្យព័ត៌មានដែលបានបញ្ចូល (Username 4-20 តួអក្សរ)'});
+  const input=parsed.data;
+  const update={full_name:input.fullName,username:input.username||null,bio:input.bio||null,province:input.province||null,updated_at:new Date().toISOString()};
+  const {data,error}=await supabaseAdmin.from('profiles').update(update).eq('id',req.user!.id).select('id,username,full_name,bio,province,avatar_url').single();
+  if(error){
+    if(error.code==='23505')return res.status(409).json({error:'Username នេះមានអ្នកប្រើរួចហើយ។'});
+    return res.status(500).json({error:'មិនអាចរក្សាទុក Profile បានទេ។'});
+  }
+  return res.json({ok:true,profile:data});
+});
+
+
 const friendRequestSchema=z.object({receiverId:z.string().uuid()});
 const friendActionSchema=z.object({action:z.enum(['accept','reject'])});
 const blockSchema=z.object({blockedId:z.string().uuid()});

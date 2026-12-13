@@ -200,6 +200,18 @@
     window.setTimeout(()=>$('friendSearchInput').focus({preventScroll:true}),350);
   });
 
+
+  // Delegated click fallback keeps Chat controls responsive after cached-page updates.
+  document.addEventListener('click',e=>{
+    const open=e.target.closest('#openChatFeature');
+    if(open){e.preventDefault();$('chatPanel').classList.remove('hidden');loadChats();$('chatPanel').scrollIntoView({behavior:'smooth',block:'start'});return;}
+    const start=e.target.closest('[data-start-chat]');
+    if(start){e.preventDefault();openChatWithFriend(start.dataset.startChat);return;}
+    const select=e.target.closest('[data-open-chat]');
+    if(select){e.preventDefault();currentChatId=select.dataset.openChat;$('chatMessageInput').disabled=false;$('chatMessageForm').querySelector('button').disabled=false;api('/api/chats').then(data=>{const c=(data.chats||[]).find(x=>x.id===currentChatId);$('chatTitle').textContent=c?chatPeerLabel(c):'Chat';return loadChatMessages();}).catch(err=>$('chatMessageStatus').textContent=err.message);return;}
+    if(e.target.closest('#reloadChats')){loadChats();}
+  });
+
   if('serviceWorker' in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('./sw.js').catch(()=>{});
   setLanguage('km');setMode('login');loadSession();
 })();

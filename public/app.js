@@ -103,7 +103,7 @@
       const data=await api('/api/chats/direct',{method:'POST',body:JSON.stringify({friendId})});
       currentChatId=data.conversationId;
       $('chatPanel').classList.remove('hidden');
-      $('chatMessageInput').disabled=false;$('chatMessageForm').querySelector('button').disabled=false;
+      $('chatMessageInput').disabled=false;$('chatMessageForm').querySelector('button').disabled=false;setMediaEnabled(true);
       await loadChats();
       const chatsNow=await api('/api/chats');const activeChat=(chatsNow.chats||[]).find(c=>c.id===currentChatId);$('chatTitle').textContent=activeChat?chatPeerLabel(activeChat):'Chat';
       await loadChatMessages();
@@ -116,13 +116,13 @@
     const box=$('chatMessages');box.innerHTML='<p class="muted tiny">កំពុងផ្ទុកសារ...</p>';
     try{
       const data=await api('/api/chats/'+encodeURIComponent(currentChatId)+'/messages');
-      box.innerHTML=(data.messages||[]).map(m=>'<article class="chat-bubble '+(m.sender_id===currentUser.id?'mine':'')+'"><p>'+escapeHtml(m.body||'')+'</p><small>'+escapeHtml(new Date(m.created_at).toLocaleString())+'</small></article>').join('')||'<p class="muted tiny">មិនទាន់មានសារទេ។</p>';
+      box.innerHTML=(data.messages||[]).map(m=>{let content=m.kind==='image'&&m.mediaUrl?'<a href="'+escapeHtml(m.mediaUrl)+'" target="_blank" rel="noopener"><img class="chat-media-image" src="'+escapeHtml(m.mediaUrl)+'" alt="រូបភាពដែលបានផ្ញើ" loading="lazy"></a>':m.kind==='audio'&&m.mediaUrl?'<audio controls preload="none" src="'+escapeHtml(m.mediaUrl)+'"></audio>':'<p>'+escapeHtml(m.body||'')+'</p>';return '<article class="chat-bubble '+(m.sender_id===currentUser.id?'mine':'')+'">'+content+'<small>'+escapeHtml(new Date(m.created_at).toLocaleString())+'</small></article>';}).join('')||'<p class="muted tiny">មិនទាន់មានសារទេ។</p>';
       box.scrollTop=box.scrollHeight;
     }catch(error){box.innerHTML='<p class="muted tiny">'+escapeHtml(error.message)+'</p>';}
   }
   $('chatList').addEventListener('click',async e=>{
     const btn=e.target.closest('[data-open-chat]');if(!btn)return;
-    currentChatId=btn.dataset.openChat;$('chatMessageInput').disabled=false;$('chatMessageForm').querySelector('button').disabled=false;
+    currentChatId=btn.dataset.openChat;$('chatMessageInput').disabled=false;$('chatMessageForm').querySelector('button').disabled=false;setMediaEnabled(true);
     const data=await api('/api/chats');
     const chat=(data.chats||[]).find(c=>c.id===currentChatId);
     $('chatTitle').textContent=chat?chatPeerLabel(chat):'Chat';
@@ -135,6 +135,35 @@
     try{await api('/api/chats/'+encodeURIComponent(currentChatId)+'/messages',{method:'POST',body:JSON.stringify({body})});input.value='';await loadChatMessages();await loadChats();$('chatMessageStatus').textContent='បានផ្ញើសារហើយ។';}
     catch(error){$('chatMessageStatus').textContent=error.message;}
     finally{button.disabled=false;}
+  });
+  function setMediaEnabled(enabled){$('chooseChatImage').disabled=!enabled;$('recordChatAudio').disabled=!enabled;}
+  async function uploadChatMedia(file,kind,durationSeconds){
+    const max=kind==='image'?5*1024*1024:8*1024*1024;
+    if(file.size>max){$('chatMediaStatus').textContent='ឯកសារធំពេក។';return;}
+    $('chatMediaStatus').textContent='កំពុងផ្ញើ...';
+    try{
+      const dataUrl=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(reader.result);reader.onerror=()=>reject(new Error('មិនអាចអានឯកសារបាន'));reader.readAsDataURL(file);});
+      const base64=String(dataUrl).split(',')[1]||'';
+      await api('/api/chats/'+encodeURIComponent(currentChatId)+'/media',{method:'POST',body:JSON.stringify({kind,mimeType:file.type,dataBase64:base64,durationSeconds})});
+      await loadChatMessages();await loadChats();$('chatMediaStatus').textContent='បានផ្ញើរួចរាល់។';
+    }catch(error){$('chatMediaStatus').textContent=error.message||'ផ្ញើមិនបានទេ។';}
+  }
+  $('chooseChatImage').addEventListener('click',()=>{if(currentChatId)$('chatImageInput').click();});
+  $('chatImageInput').addEventListener('change',async e=>{const file=e.target.files?.[0];if(file&&currentChatId)await uploadChatMedia(file,'image');e.target.value='';});
+  let audioRecorder=null,audioChunks=[],audioStartedAt=0;
+  $('recordChatAudio').addEventListener('click',async()=>{
+    const button=$('recordChatAudio');
+    if(audioRecorder&&audioRecorder.state==='recording'){audioRecorder.stop();button.textContent='🎙️ ថតសំឡេង';return;}
+    if(!currentChatId||!navigator.mediaDevices?.getUserMedia||!window.MediaRecorder){$('chatMediaStatus').textContent='ឧបករណ៍នេះមិនគាំទ្រការថតសំឡេងទេ។';return;}
+    try{
+      const stream=await navigator.mediaDevices.getUserMedia({audio:true});
+      const candidates=['audio/mp4','audio/webm;codecs=opus','audio/webm','audio/ogg;codecs=opus'];
+      const mimeType=candidates.find(t=>MediaRecorder.isTypeSupported(t));
+      audioRecorder=mimeType?new MediaRecorder(stream,{mimeType}):new MediaRecorder(stream);audioChunks=[];audioStartedAt=Date.now();
+      audioRecorder.ondataavailable=e=>{if(e.data.size)audioChunks.push(e.data);};
+      audioRecorder.onstop=async()=>{stream.getTracks().forEach(t=>t.stop());const blob=new Blob(audioChunks,{type:audioRecorder.mimeType||'audio/mp4'});const ext=blob.type.includes('webm')?'webm':blob.type.includes('ogg')?'ogg':'m4a';const file=new File([blob],'voice-message.'+ext,{type:blob.type||'audio/mp4'});await uploadChatMedia(file,'audio',Math.min(3600,Math.round((Date.now()-audioStartedAt)/1000)));};
+      audioRecorder.start();button.textContent='⏹️ បញ្ឈប់ការថត';$('chatMediaStatus').textContent='កំពុងថត... ចុចបញ្ឈប់ពេលរួចរាល់។';
+    }catch(error){$('chatMediaStatus').textContent='មិនអាចប្រើមីក្រូហ្វូនបានទេ។ សូមពិនិត្យសិទ្ធិ Microphone។';}
   });
   $('reloadChats').addEventListener('click',loadChats);
   $('openChatFeature').addEventListener('click',()=>{
@@ -208,7 +237,7 @@
     const start=e.target.closest('[data-start-chat]');
     if(start){e.preventDefault();openChatWithFriend(start.dataset.startChat);return;}
     const select=e.target.closest('[data-open-chat]');
-    if(select){e.preventDefault();currentChatId=select.dataset.openChat;$('chatMessageInput').disabled=false;$('chatMessageForm').querySelector('button').disabled=false;api('/api/chats').then(data=>{const c=(data.chats||[]).find(x=>x.id===currentChatId);$('chatTitle').textContent=c?chatPeerLabel(c):'Chat';return loadChatMessages();}).catch(err=>$('chatMessageStatus').textContent=err.message);return;}
+    if(select){e.preventDefault();currentChatId=select.dataset.openChat;$('chatMessageInput').disabled=false;$('chatMessageForm').querySelector('button').disabled=false;setMediaEnabled(true);api('/api/chats').then(data=>{const c=(data.chats||[]).find(x=>x.id===currentChatId);$('chatTitle').textContent=c?chatPeerLabel(c):'Chat';return loadChatMessages();}).catch(err=>$('chatMessageStatus').textContent=err.message);return;}
     if(e.target.closest('#reloadChats')){loadChats();}
   });
 

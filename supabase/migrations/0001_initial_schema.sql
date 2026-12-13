@@ -72,6 +72,24 @@ create table public.reports (
 );
 
 -- Profiles are discoverable only by authenticated users; sensitive fields are not stored here.
+-- SECURITY DEFINER helper avoids recursive RLS checks on conversation_members.
+create or replace function public.is_conversation_member(_conversation_id uuid, _user_id uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $
+  select exists (
+    select 1
+    from public.conversation_members cm
+    where cm.conversation_id = _conversation_id
+      and cm.user_id = _user_id
+  );
+$;
+revoke all on function public.is_conversation_member(uuid, uuid) from public;
+grant execute on function public.is_conversation_member(uuid, uuid) to authenticated;
+
 alter table public.profiles enable row level security;
 create policy "Authenticated users can read basic profiles" on public.profiles for select to authenticated using (true);
 create policy "Users can insert own profile" on public.profiles for insert to authenticated with check (auth.uid()=id and role='user');
@@ -80,7 +98,14 @@ create policy "Users can update own profile" on public.profiles for update to au
 alter table public.friend_requests enable row level security;
 create policy "Participants can view requests" on public.friend_requests for select to authenticated using (auth.uid() in (sender_id,receiver_id));
 create policy "Sender can create request" on public.friend_requests for insert to authenticated with check (auth.uid()=sender_id and status='pending');
-create policy "Participants can respond to request" on public.friend_requests for update to authenticated using (auth.uid() in (sender_id,receiver_id)) with check (auth.uid() in (sender_id,receiver_id));
+create policy "Receiver can respond to request" on public.friend_requests
+ for update to authenticated
+ using (auth.uid()=receiver_id and status='pending')
+ with check (auth.uid()=receiver_id and status in ('accepted','rejected'));
+create policy "Sender can cancel request" on public.friend_requests
+ for update to authenticated
+ using (auth.uid()=sender_id and status='pending')
+ with check (auth.uid()=sender_id and status='cancelled');
 
 alter table public.friendships enable row level security;
 create policy "Friends can view own friendship" on public.friendships for select to authenticated using (auth.uid() in (user_a,user_b));
@@ -89,12 +114,17 @@ alter table public.blocks enable row level security;
 create policy "Users manage own blocks" on public.blocks for all to authenticated using (auth.uid()=blocker_id) with check (auth.uid()=blocker_id);
 
 alter table public.conversations enable row level security;
-create policy "Members can view conversations" on public.conversations for select to authenticated using (exists(select 1 from public.conversation_members m where m.conversation_id=id and m.user_id=auth.uid()));
+create policy "Members can view conversations" on public.conversations
+ for select to authenticated using (public.is_conversation_member(id,auth.uid()));
 alter table public.conversation_members enable row level security;
-create policy "Members can view membership" on public.conversation_members for select to authenticated using (exists(select 1 from public.conversation_members m where m.conversation_id=conversation_id and m.user_id=auth.uid()));
+create policy "Members can view membership" on public.conversation_members
+ for select to authenticated using (public.is_conversation_member(conversation_id,auth.uid()));
 alter table public.messages enable row level security;
-create policy "Members can read messages" on public.messages for select to authenticated using (exists(select 1 from public.conversation_members m where m.conversation_id=messages.conversation_id and m.user_id=auth.uid()));
-create policy "Members can send as self" on public.messages for insert to authenticated with check (sender_id=auth.uid() and exists(select 1 from public.conversation_members m where m.conversation_id=messages.conversation_id and m.user_id=auth.uid()));
+create policy "Members can read messages" on public.messages
+ for select to authenticated using (public.is_conversation_member(conversation_id,auth.uid()));
+create policy "Members can send as self" on public.messages
+ for insert to authenticated
+ with check (sender_id=auth.uid() and public.is_conversation_member(conversation_id,auth.uid()));
 
 alter table public.location_shares enable row level security;
 create policy "Owner can manage location shares" on public.location_shares for all to authenticated using (owner_id=auth.uid()) with check (owner_id=auth.uid());

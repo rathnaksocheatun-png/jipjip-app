@@ -11,7 +11,7 @@
   function message(text, good=false){$('authMessage').style.color=good?'#168c66':'#b34a43';$('authMessage').textContent=text;}
   function setMode(next){mode=next;$('nameWrap').classList.toggle('hidden',mode==='login');$('showLogin').classList.toggle('active',mode==='login');$('showSignup').classList.toggle('active',mode==='signup');$('submitAuth').textContent=say(mode);$('password').autocomplete=mode==='login'?'current-password':'new-password';message('');}
   function setLanguage(next){lang=next;document.documentElement.lang=lang;$('languageBtn').textContent=lang==='km'?'English':'ខ្មែរ';document.querySelectorAll('[data-i18n]').forEach(el=>el.textContent=say(el.dataset.i18n));$('submitAuth').textContent=say(mode);}
-  function showSession(user){currentUser=user;$('welcome').classList.add('hidden');$('app').classList.remove('hidden');$('logoutBtn').classList.remove('hidden');$('userEmail').textContent=user.email||'';$('userId').textContent='User ID: '+user.id;$('helloTitle').textContent=(user.user_metadata?.full_name||user.email||'JiPJiP')+'!';loadProfile();loadFriends();}
+  function showSession(user){currentUser=user;$('welcome').classList.add('hidden');$('app').classList.remove('hidden');$('logoutBtn').classList.remove('hidden');$('userEmail').textContent=user.email||'';$('userId').textContent='User ID: '+user.id;$('helloTitle').textContent=(user.user_metadata?.full_name||user.email||'JiPJiP')+'!';loadProfile();loadFriends();loadChats();}
   function clearSession(){currentUser=null;sessionStorage.removeItem('jipjip_session');$('app').classList.add('hidden');$('welcome').classList.remove('hidden');$('logoutBtn').classList.add('hidden');}
   async function api(path, options={}) {
     const saved=sessionStorage.getItem('jipjip_session');
@@ -84,9 +84,64 @@
       const incoming=(requestsData.requests||[]).filter(x=>x.direction==='incoming');
       const outgoing=(requestsData.requests||[]).filter(x=>x.direction==='outgoing');
       requestsBox.innerHTML=[...incoming.map(x=>friendCard(x.profile,'<button class="accept" data-friend-action="accept" data-request-id="'+escapeHtml(x.id)+'">ទទួល</button><button data-friend-action="reject" data-request-id="'+escapeHtml(x.id)+'">បដិសេធ</button>')), ...outgoing.map(x=>friendCard(x.profile,'<span class="tiny muted">បានផ្ញើសំណើ</span>'))].join('')||'<p class="muted tiny">មិនទាន់មានសំណើមិត្តភាពទេ។</p>';
-      friendsBox.innerHTML=(friendsData.friends||[]).map(x=>friendCard(x.profile,'<button data-remove-friend="'+escapeHtml(x.profile.id)+'">លុបមិត្ត</button><button data-block-user="'+escapeHtml(x.profile.id)+'">ប្លុក</button><button data-report-user="'+escapeHtml(x.profile.id)+'">រាយការណ៍</button>')).join('')||'<p class="muted tiny">មិនទាន់មានមិត្តភក្តិទេ។</p>';
+      friendsBox.innerHTML=(friendsData.friends||[]).map(x=>friendCard(x.profile,'<button data-start-chat="'+escapeHtml(x.profile.id)+'">Chat</button><button data-remove-friend="'+escapeHtml(x.profile.id)+'">លុបមិត្ត</button><button data-block-user="'+escapeHtml(x.profile.id)+'">ប្លុក</button><button data-report-user="'+escapeHtml(x.profile.id)+'">រាយការណ៍</button>')).join('')||'<p class="muted tiny">មិនទាន់មានមិត្តភក្តិទេ។</p>';
     }catch(error){requestsBox.innerHTML='<p class="muted tiny">មិនអាចផ្ទុកសំណើបាន៖ '+escapeHtml(error.message)+'</p>';friendsBox.innerHTML='<p class="muted tiny">មិនអាចផ្ទុកមិត្តភក្តិបាន។</p>';}
   }
+
+  function chatPeerLabel(chat){const p=chat.others?.[0];return chat.title|| (p?.username?'@'+p.username:(p?.full_name||'Chat'));}
+  async function loadChats(){
+    if(!currentUser)return;
+    const box=$('chatList');if(!box)return;box.innerHTML='<p class="muted tiny">កំពុងផ្ទុក...</p>';
+    try{
+      const data=await api('/api/chats');
+      box.innerHTML=(data.chats||[]).map(c=>'<button class="chat-list-item" data-open-chat="'+escapeHtml(c.id)+'"><strong>'+escapeHtml(chatPeerLabel(c))+'</strong><small>'+(c.lastMessage?escapeHtml(c.lastMessage.body||'សារ'): 'មិនទាន់មានសារ')+'</small></button>').join('')||'<p class="muted tiny">មិនទាន់មានការសន្ទនាទេ។ ចុច Chat នៅលើមិត្តភក្តិ ដើម្បីចាប់ផ្ដើម។</p>';
+    }catch(error){box.innerHTML='<p class="muted tiny">'+escapeHtml(error.message)+'</p>';}
+  }
+  async function openChatWithFriend(friendId){
+    $('chatMessageStatus').textContent='កំពុងបើក Chat...';
+    try{
+      const data=await api('/api/chats/direct',{method:'POST',body:JSON.stringify({friendId})});
+      currentChatId=data.conversationId;
+      $('chatPanel').classList.remove('hidden');
+      $('chatMessageInput').disabled=false;$('chatMessageForm').querySelector('button').disabled=false;
+      await loadChats();await loadChatMessages();
+      $('chatPanel').scrollIntoView({behavior:'smooth',block:'start'});
+      $('chatMessageStatus').textContent='';
+    }catch(error){$('friendsMessage').textContent=error.message;$('chatMessageStatus').textContent=error.message;}
+  }
+  async function loadChatMessages(){
+    if(!currentChatId)return;
+    const box=$('chatMessages');box.innerHTML='<p class="muted tiny">កំពុងផ្ទុកសារ...</p>';
+    try{
+      const data=await api('/api/chats/'+encodeURIComponent(currentChatId)+'/messages');
+      box.innerHTML=(data.messages||[]).map(m=>'<article class="chat-bubble '+(m.sender_id===currentUser.id?'mine':'')+'"><p>'+escapeHtml(m.body||'')+'</p><small>'+escapeHtml(new Date(m.created_at).toLocaleString())+'</small></article>').join('')||'<p class="muted tiny">មិនទាន់មានសារទេ។</p>';
+      box.scrollTop=box.scrollHeight;
+    }catch(error){box.innerHTML='<p class="muted tiny">'+escapeHtml(error.message)+'</p>';}
+  }
+  $('chatList').addEventListener('click',async e=>{
+    const btn=e.target.closest('[data-open-chat]');if(!btn)return;
+    currentChatId=btn.dataset.openChat;$('chatMessageInput').disabled=false;$('chatMessageForm').querySelector('button').disabled=false;
+    const data=await api('/api/chats');
+    const chat=(data.chats||[]).find(c=>c.id===currentChatId);
+    $('chatTitle').textContent=chat?chatPeerLabel(chat):'Chat';
+    await loadChatMessages();
+  });
+  $('chatMessageForm').addEventListener('submit',async e=>{
+    e.preventDefault();if(!currentChatId)return;
+    const input=$('chatMessageInput'),button=e.submitter||$('chatMessageForm').querySelector('button');
+    const body=input.value.trim();if(!body)return;button.disabled=true;
+    try{await api('/api/chats/'+encodeURIComponent(currentChatId)+'/messages',{method:'POST',body:JSON.stringify({body})});input.value='';await loadChatMessages();await loadChats();$('chatMessageStatus').textContent='បានផ្ញើសារហើយ។';}
+    catch(error){$('chatMessageStatus').textContent=error.message;}
+    finally{button.disabled=false;}
+  });
+  $('reloadChats').addEventListener('click',loadChats);
+  $('openChatFeature').addEventListener('click',()=>{
+    $('chatPanel').classList.remove('hidden');loadChats();$('chatPanel').scrollIntoView({behavior:'smooth',block:'start'});
+  });
+  $('friendsList').addEventListener('click',e=>{
+    const btn=e.target.closest('[data-start-chat]');if(btn){e.preventDefault();openChatWithFriend(btn.dataset.startChat);}
+  });
+
   $('friendSearchForm').addEventListener('submit',async e=>{
     e.preventDefault();const q=$('friendSearchInput').value.trim();const box=$('friendSearchResults');
     box.innerHTML='<p class="muted tiny">កំពុងស្វែងរក...</p>';

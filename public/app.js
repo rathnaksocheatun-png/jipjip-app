@@ -11,7 +11,7 @@
   function message(text, good=false){$('authMessage').style.color=good?'#168c66':'#b34a43';$('authMessage').textContent=text;}
   function setMode(next){mode=next;$('nameWrap').classList.toggle('hidden',mode==='login');$('showLogin').classList.toggle('active',mode==='login');$('showSignup').classList.toggle('active',mode==='signup');$('submitAuth').textContent=say(mode);$('password').autocomplete=mode==='login'?'current-password':'new-password';message('');}
   function setLanguage(next){lang=next;document.documentElement.lang=lang;$('languageBtn').textContent=lang==='km'?'English':'ខ្មែរ';document.querySelectorAll('[data-i18n]').forEach(el=>el.textContent=say(el.dataset.i18n));$('submitAuth').textContent=say(mode);}
-  function showSession(user){currentUser=user;$('welcome').classList.add('hidden');$('app').classList.remove('hidden');$('logoutBtn').classList.remove('hidden');$('userEmail').textContent=user.email||'';$('userId').textContent='User ID: '+user.id;$('helloTitle').textContent=(user.user_metadata?.full_name||user.email||'JiPJiP')+'!';}
+  function showSession(user){currentUser=user;$('welcome').classList.add('hidden');$('app').classList.remove('hidden');$('logoutBtn').classList.remove('hidden');$('userEmail').textContent=user.email||'';$('userId').textContent='User ID: '+user.id;$('helloTitle').textContent=(user.user_metadata?.full_name||user.email||'JiPJiP')+'!';loadFriends();}
   function clearSession(){currentUser=null;sessionStorage.removeItem('jipjip_session');$('app').classList.add('hidden');$('welcome').classList.remove('hidden');$('logoutBtn').classList.add('hidden');}
   async function api(path, options={}) {
     const response=await fetch(apiBase+path,{...options,headers:{'Content-Type':'application/json',...(options.headers||{})}});
@@ -55,6 +55,46 @@
     try{const session=JSON.parse(saved);const data=await api('/api/me',{headers:{Authorization:'Bearer '+session.access_token}});$('userEmail').textContent=data.user.email||'';$('userId').textContent='User ID: '+data.user.id;$('helloTitle').textContent=(data.profile?.full_name||data.user.email||'JiPJiP')+'!';}
     catch(error){$('userEmail').textContent=error.message;}
   });
+
+  const escapeHtml=value=>String(value??'').replace(/[&<>"']/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[ch]));
+  function friendLabel(profile){return profile.username?'@'+profile.username:(profile.full_name||'JiPJiP User');}
+  function friendCard(profile,actions=''){
+    return '<div class="friend-item"><div class="friend-info"><strong>'+escapeHtml(friendLabel(profile))+'</strong><small>'+escapeHtml(profile.full_name||'')+(profile.province?' · '+escapeHtml(profile.province):'')+'</small><small>'+escapeHtml(profile.id)+'</small></div><div class="friend-actions">'+actions+'</div></div>';
+  }
+  async function loadFriends(){
+    if(!currentUser)return;
+    const requestsBox=$('friendRequestsList'),friendsBox=$('friendsList');
+    if(!requestsBox||!friendsBox)return;
+    requestsBox.innerHTML='<p class="muted tiny">កំពុងផ្ទុក...</p>';friendsBox.innerHTML='<p class="muted tiny">កំពុងផ្ទុក...</p>';
+    try{
+      const [requestsData,friendsData]=await Promise.all([api('/api/friends/requests'),api('/api/friends')]);
+      const incoming=(requestsData.requests||[]).filter(x=>x.direction==='incoming');
+      const outgoing=(requestsData.requests||[]).filter(x=>x.direction==='outgoing');
+      requestsBox.innerHTML=[...incoming.map(x=>friendCard(x.profile,'<button class="accept" data-friend-action="accept" data-request-id="'+escapeHtml(x.id)+'">ទទួល</button><button data-friend-action="reject" data-request-id="'+escapeHtml(x.id)+'">បដិសេធ</button>')), ...outgoing.map(x=>friendCard(x.profile,'<span class="tiny muted">បានផ្ញើសំណើ</span>'))].join('')||'<p class="muted tiny">មិនទាន់មានសំណើមិត្តភាពទេ។</p>';
+      friendsBox.innerHTML=(friendsData.friends||[]).map(x=>friendCard(x.profile)).join('')||'<p class="muted tiny">មិនទាន់មានមិត្តភក្តិទេ។</p>';
+    }catch(error){requestsBox.innerHTML='<p class="muted tiny">មិនអាចផ្ទុកសំណើបាន៖ '+escapeHtml(error.message)+'</p>';friendsBox.innerHTML='<p class="muted tiny">មិនអាចផ្ទុកមិត្តភក្តិបាន។</p>';}
+  }
+  $('friendSearchForm').addEventListener('submit',async e=>{
+    e.preventDefault();const q=$('friendSearchInput').value.trim();const box=$('friendSearchResults');
+    box.innerHTML='<p class="muted tiny">កំពុងស្វែងរក...</p>';
+    try{
+      const data=await api('/api/friends/search?q='+encodeURIComponent(q));
+      box.innerHTML=(data.users||[]).map(profile=>friendCard(profile,'<button data-add-friend="'+escapeHtml(profile.id)+'">បន្ថែមមិត្ត</button>')).join('')||'<p class="muted tiny">រកមិនឃើញអ្នកប្រើប្រាស់ទេ។</p>';
+      $('friendsMessage').textContent='រកឃើញ '+(data.users||[]).length+' នាក់។';
+    }catch(error){box.innerHTML='<p class="muted tiny">'+escapeHtml(error.message)+'</p>';}
+  });
+  $('friendSearchResults').addEventListener('click',async e=>{
+    const btn=e.target.closest('[data-add-friend]');if(!btn)return;btn.disabled=true;
+    try{await api('/api/friends/requests',{method:'POST',body:JSON.stringify({receiverId:btn.dataset.addFriend})});$('friendsMessage').textContent='បានផ្ញើសំណើមិត្តភាពហើយ។';btn.textContent='បានផ្ញើ';await loadFriends();}
+    catch(error){$('friendsMessage').textContent=error.message;btn.disabled=false;}
+  });
+  $('friendRequestsList').addEventListener('click',async e=>{
+    const btn=e.target.closest('[data-friend-action]');if(!btn)return;btn.disabled=true;
+    try{await api('/api/friends/requests/'+encodeURIComponent(btn.dataset.requestId),{method:'PATCH',body:JSON.stringify({action:btn.dataset.friendAction})});$('friendsMessage').textContent=btn.dataset.friendAction==='accept'?'បានទទួលសំណើមិត្តភាពហើយ។':'បានបដិសេធសំណើហើយ។';await loadFriends();}
+    catch(error){$('friendsMessage').textContent=error.message;btn.disabled=false;}
+  });
+  $('reloadFriends').addEventListener('click',loadFriends);
+
   if('serviceWorker' in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('./sw.js').catch(()=>{});
   setLanguage('km');setMode('login');loadSession();
 })();

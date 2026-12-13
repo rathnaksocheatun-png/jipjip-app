@@ -1,5 +1,5 @@
 const BASE=new URL('./',self.registration.scope);
-const CACHE='jipjip-shell-v6';
+const CACHE='jipjip-shell-v7';
 const ASSETS=['','index.html','styles.css','app.js','config.js','manifest.webmanifest','assets/icon.svg'].map(path=>new URL(path,BASE).href);
 self.addEventListener('install',event=>event.waitUntil(caches.open(CACHE).then(cache=>cache.addAll(ASSETS))));
 self.addEventListener('activate',event=>event.waitUntil(caches.keys().then(keys=>Promise.all(keys.filter(key=>key!==CACHE).map(key=>caches.delete(key))))));

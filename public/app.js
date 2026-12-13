@@ -107,6 +107,10 @@
     catch(error){$('friendsMessage').textContent=error.message;btn.disabled=false;}
   });
   $('reloadFriends').addEventListener('click',loadFriends);
+  $('openFriendsFeature').addEventListener('click',()=>{
+    $('friendsPanel').scrollIntoView({behavior:'smooth',block:'start'});
+    window.setTimeout(()=>$('friendSearchInput').focus({preventScroll:true}),350);
+  });
 
   if('serviceWorker' in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('./sw.js').catch(()=>{});
   setLanguage('km');setMode('login');loadSession();

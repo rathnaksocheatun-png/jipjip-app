@@ -28,3 +28,9 @@
 .location-share-actions{display:flex;align-items:center;gap:.5rem;flex-wrap:wrap}
 .location-share-actions a{font-size:.9rem}
 @media(max-width:520px){.location-map{height:280px}.location-share-item{align-items:flex-start;flex-direction:column}}
+
+.map-view-switch{display:flex;gap:.6rem;flex-wrap:wrap;margin:.9rem 0}
+.map-view-switch button{margin:0;flex:1;min-width:120px}
+.map-view-switch button.active{background:#1769d2;color:#fff;border-color:#1769d2}
+#locationMap3D{background:#101820;touch-action:pan-y}
+.location-map.hidden{display:none!important}

@@ -4,7 +4,7 @@
   <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
   <meta name="theme-color" content="#1769d2"><meta name="description" content="JiPJiP — Connect with friends in Cambodia">
   <link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="assets/icon.svg" type="image/svg+xml">
-  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"><link rel="stylesheet" href="styles.css"><title>JiPJiP</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"><link rel="stylesheet" href="https://cesium.com/downloads/cesiumjs/releases/1.127/Build/Cesium/Widgets/widgets.css"><link rel="stylesheet" href="styles.css"><title>JiPJiP</title>
 </head>
 <body>
 <header class="topbar"><a class="brand" href="#home" aria-label="JiPJiP home"><img src="assets/icon.svg" alt="" width="38" height="38"><span>JiPJiP</span></a><div class="top-actions"><button id="languageBtn" class="ghost" type="button">English</button><button id="logoutBtn" class="ghost hidden" type="button" data-i18n="logout">ចាកចេញ</button></div></header>
@@ -27,8 +27,9 @@
   <section class="panel map-panel" id="mapPanel">
     <div class="friends-heading"><div><p class="eyebrow">JI PJIP LOCATION</p><h2>🗺️ ផែនទី និងទីតាំង</h2></div><button id="reloadLocations" class="secondary" type="button">ធ្វើបច្ចុប្បន្នភាព</button></div>
     <p class="muted tiny">ទីតាំងរបស់អ្នកមិនត្រូវបានចែករំលែកទេ រហូតដល់អ្នកចុចប៊ូតុងចែករំលែក។ អ្នកអាចបញ្ឈប់ការចែករំលែកបានគ្រប់ពេល។</p>
-    <label class="map-type-control">ប្រភេទផែនទី<select id="mapTypeSelect"><option value="roadmap">ផែនទីធម្មតា</option><option value="satellite">ផ្កាយរណប</option><option value="hybrid" selected>Hybrid · ផ្កាយរណប + ឈ្មោះផ្លូវ</option></select></label>
-    <div id="locationMap" class="location-map" role="region" aria-label="ផែនទី Google Maps"></div><p id="mapProviderStatus" class="tiny muted" role="status">កំពុងរៀបចំផែនទី...</p>
+    <div class="map-view-switch" role="group" aria-label="ជ្រើសរើសទិដ្ឋភាពផែនទី"><button id="show2DMap" class="secondary active" type="button" aria-pressed="true">🗺️ 2D Map</button><button id="show3DMap" class="secondary" type="button" aria-pressed="false">🌏 3D Earth View</button></div>
+    <label class="map-type-control" id="mapTypeControl">ប្រភេទផែនទី 2D<select id="mapTypeSelect"><option value="roadmap">ផែនទីធម្មតា</option><option value="satellite">ផ្កាយរណប</option><option value="hybrid" selected>Hybrid · ផ្កាយរណប + ឈ្មោះផ្លូវ</option></select></label>
+    <div id="locationMap" class="location-map" role="region" aria-label="ផែនទី 2D"></div><div id="locationMap3D" class="location-map hidden" role="region" aria-label="ផែនទី Google Photorealistic 3D Tiles"></div><p id="mapProviderStatus" class="tiny muted" role="status">2D Map ជាផែនទីលំនាំដើម។ 3D Earth View នឹងផ្ទុកតែពេលអ្នកចុចបើក។</p>
     <div class="location-controls">
       <button id="getMyLocation" class="secondary" type="button">📍 យកទីតាំងបច្ចុប្បន្ន</button>
       <span id="locationStatus" class="tiny muted" role="status" aria-live="polite">មិនទាន់បានជ្រើសរើសទីតាំងទេ។</span>
@@ -61,5 +62,5 @@
 </section>
 </main>
 <footer><span>JiPJiP</span><span>Privacy first · Khmer / English</span></footer>
-<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script><script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script><script src="config.js"></script><script src="app.js"></script>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script><script>window.CESIUM_BASE_URL="https://cesium.com/downloads/cesiumjs/releases/1.127/Build/Cesium/";</script><script src="https://cesium.com/downloads/cesiumjs/releases/1.127/Build/Cesium/Cesium.js"></script><script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script><script src="config.js"></script><script src="app.js"></script>
 </body></html>

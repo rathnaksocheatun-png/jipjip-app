@@ -134,13 +134,16 @@
     }).catch(error=>{cesiumScriptLoading=null;throw error;});
     return cesiumScriptLoading;
   }
+  let cesiumStage='not started';
   async function init3DMap(){
     if(cesiumViewer)return cesiumViewer;
     if(cesiumLoading)return cesiumLoading;
     if(!cfg.CESIUM_ION_TOKEN)throw new Error('មិនទាន់បានកំណត់ Cesium ion token ក្នុង GitHub Actions Secret ទេ។');
+    cesiumStage='loading CesiumJS library';
     await loadCesiumJS();
     Cesium.Ion.defaultAccessToken=cfg.CESIUM_ION_TOKEN;
     cesiumLoading=(async()=>{
+      cesiumStage='creating 3D globe';
       const viewer=new Cesium.Viewer('locationMap3D',{
         terrain:Cesium.Terrain.fromWorldTerrain(),
         baseLayer:false,baseLayerPicker:false,geocoder:false,
@@ -150,12 +153,15 @@
         scene3DOnly:true
       });
       viewer.scene.screenSpaceCameraController.enableCollisionDetection=true;
+      cesiumStage='loading satellite imagery';
       const imagery=await Cesium.createWorldImageryAsync({
         style:Cesium.IonWorldImageryStyle.AERIAL_WITH_LABELS
       });
       viewer.imageryLayers.addImageryProvider(imagery);
+      cesiumStage='loading 3D buildings';
       const buildings=await Cesium.createOsmBuildingsAsync();
       viewer.scene.primitives.add(buildings);
+      cesiumStage='positioning camera';
       viewer.camera.flyTo({
         destination:Cesium.Cartesian3.fromDegrees(104.9910,12.5657,180000),
         orientation:{heading:Cesium.Math.toRadians(0),pitch:Cesium.Math.toRadians(-55),roll:0},
@@ -163,6 +169,7 @@
       });
       cesiumViewer=viewer;cesiumTileset=buildings;
       render3DLocationMarkers();
+      cesiumStage='ready';
       return viewer;
     })().catch(error=>{cesiumLoading=null;throw error;});
     return cesiumLoading;
@@ -207,8 +214,9 @@
     }catch(error){
       console.error('JiPJiP Cesium 3D initialization failed:',error);
       setMapView('2d');
-      const detail=error?.message||(typeof error==='string'?error:(error?JSON.stringify(error):'Unknown Cesium error'));
-      $('mapProviderStatus').textContent='បើក 3D Earth មិនបាន៖ '+detail+' កំពុងបង្ហាញ 2D Map ជំនួស។';
+      const detail=error?.message||String(error??'Unknown error');
+      const kind=error?.name?error.name+': ':'';
+      $('mapProviderStatus').textContent='3D Earth បរាជ័យនៅជំហាន '+cesiumStage+' — '+kind+detail+'។ កំពុងបង្ហាញ 2D Map ជំនួស។';
     }
   });
   function renderLocationMarkers(){

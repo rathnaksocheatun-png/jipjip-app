@@ -110,7 +110,7 @@
         status.textContent=error.message+' កំពុងប្រើផែនទី OpenStreetMap ជំនួសសិន។';
       }
     }else{
-      status.textContent='មិនទាន់បញ្ចូល Google Maps API Key ទេ។ កំពុងប្រើ OpenStreetMap ជាបណ្ដោះអាសន្ន។';
+      status.textContent='មិនទាន់បញ្ចូល Google Maps API Key ទេ។ កំពុងប្រើ OpenStreetMap ជាបណ្ដោះអាសន្ន។';$('mapTypeSelect').value='roadmap';
     }
     if(window.L){
       locationProvider='osm';
@@ -160,7 +160,7 @@
       box.innerHTML=shares.map(x=>{
         const who=x.mine?'ទីតាំងរបស់អ្នក':(x.owner?.username?'@'+x.owner.username:(x.owner?.full_name||'មិត្តភក្តិ'));
         const expiry=new Date(x.expires_at).toLocaleString();
-        const mapUrl='https://www.openstreetmap.org/?mlat='+encodeURIComponent(x.latitude)+'&mlon='+encodeURIComponent(x.longitude)+'#map=16/'+encodeURIComponent(x.latitude)+'/'+encodeURIComponent(x.longitude);
+        const mapUrl='https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(x.latitude+','+x.longitude);
         return '<article class="location-share-item"><div><strong>'+escapeHtml(who)+'</strong><small>'+escapeHtml(x.label||'ទីតាំង')+' · ផុតកំណត់ '+escapeHtml(expiry)+'</small></div><div class="location-share-actions"><a href="'+mapUrl+'" target="_blank" rel="noopener">មើលផែនទី</a>'+(x.mine?'<button class="secondary" data-revoke-location="'+escapeHtml(x.id)+'">បញ្ឈប់</button>':'')+'</div></article>';
       }).join('')||'<p class="muted tiny">មិនមានទីតាំងសកម្មទេ។</p>';
       activeLocationShares=shares;

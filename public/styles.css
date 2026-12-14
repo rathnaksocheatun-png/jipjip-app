@@ -12,3 +12,19 @@
 /* Keep the file input accessible to iOS Safari while visually hiding it. */
 .visually-hidden-file{position:absolute!important;width:1px!important;height:1px!important;padding:0!important;margin:-1px!important;overflow:hidden!important;clip:rect(0,0,0,0)!important;white-space:nowrap!important;border:0!important;opacity:0!important;}
 .chat-media-tools button:disabled{opacity:.45;cursor:not-allowed;}
+
+
+.map-panel{margin:1rem 0}
+.location-map{height:320px;min-height:260px;border-radius:16px;overflow:hidden;border:1px solid var(--border,#dbe4ef);margin:1rem 0;z-index:1}
+.location-controls{display:grid;gap:.8rem;margin:1rem 0}
+.location-controls label{display:grid;gap:.35rem;font-weight:600}
+.location-controls input,.location-controls select{width:100%;padding:.7rem;border:1px solid var(--border,#dbe4ef);border-radius:10px;background:var(--surface,#fff);color:inherit}
+.location-friends{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:.45rem;margin-top:.5rem}
+.location-friend{display:flex!important;align-items:center;gap:.5rem;padding:.55rem .65rem;border:1px solid var(--border,#dbe4ef);border-radius:10px;font-weight:400!important}
+.location-friend input{width:auto}
+.location-shares{display:grid;gap:.6rem;margin-top:.7rem}
+.location-share-item{display:flex;align-items:center;justify-content:space-between;gap:.7rem;padding:.75rem;border:1px solid var(--border,#dbe4ef);border-radius:12px}
+.location-share-item small{display:block;color:var(--muted,#64748b);margin-top:.2rem}
+.location-share-actions{display:flex;align-items:center;gap:.5rem;flex-wrap:wrap}
+.location-share-actions a{font-size:.9rem}
+@media(max-width:520px){.location-map{height:280px}.location-share-item{align-items:flex-start;flex-direction:column}}

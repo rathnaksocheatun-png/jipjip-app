@@ -27,7 +27,8 @@
   <section class="panel map-panel" id="mapPanel">
     <div class="friends-heading"><div><p class="eyebrow">JI PJIP LOCATION</p><h2>🗺️ ផែនទី និងទីតាំង</h2></div><button id="reloadLocations" class="secondary" type="button">ធ្វើបច្ចុប្បន្នភាព</button></div>
     <p class="muted tiny">ទីតាំងរបស់អ្នកមិនត្រូវបានចែករំលែកទេ រហូតដល់អ្នកចុចប៊ូតុងចែករំលែក។ អ្នកអាចបញ្ឈប់ការចែករំលែកបានគ្រប់ពេល។</p>
-    <div id="locationMap" class="location-map" role="region" aria-label="ផែនទីទីតាំង"></div>
+    <label class="map-type-control">ប្រភេទផែនទី<select id="mapTypeSelect"><option value="roadmap">ផែនទីធម្មតា</option><option value="satellite">ផ្កាយរណប</option><option value="hybrid" selected>Hybrid · ផ្កាយរណប + ឈ្មោះផ្លូវ</option></select></label>
+    <div id="locationMap" class="location-map" role="region" aria-label="ផែនទី Google Maps"></div><p id="mapProviderStatus" class="tiny muted" role="status">កំពុងរៀបចំផែនទី...</p>
     <div class="location-controls">
       <button id="getMyLocation" class="secondary" type="button">📍 យកទីតាំងបច្ចុប្បន្ន</button>
       <span id="locationStatus" class="tiny muted" role="status" aria-live="polite">មិនទាន់បានជ្រើសរើសទីតាំងទេ។</span>

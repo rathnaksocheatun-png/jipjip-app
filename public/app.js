@@ -77,7 +77,7 @@
 
   let selectedLocation=null,locationMap=null,locationMarker=null,locationSharesLayer=null;
   let locationFriendsCache=[],locationProvider='none',locationShareMarkers=[],activeLocationShares=[];
-  let googleMapsLoader=null,cesiumViewer=null,cesiumTileset=null,cesiumLoading=null,activeMapView="2d";
+  let googleMapsLoader=null,cesiumViewer=null,cesiumTileset=null,cesiumLoading=null,cesiumScriptLoading=null,activeMapView="2d";
   function loadGoogleMaps(){
     if(window.google?.maps)return Promise.resolve();
     if(googleMapsLoader)return googleMapsLoader;
@@ -121,11 +121,24 @@
     }
     return locationMap;
   }
+  function loadCesiumJS(){
+    if(window.Cesium)return Promise.resolve();
+    if(cesiumScriptLoading)return cesiumScriptLoading;
+    window.CESIUM_BASE_URL='https://cesium.com/downloads/cesiumjs/releases/1.127/Build/Cesium/';
+    cesiumScriptLoading=new Promise((resolve,reject)=>{
+      const script=document.createElement('script');
+      script.src=window.CESIUM_BASE_URL+'Cesium.js';script.async=true;
+      script.onload=()=>window.Cesium?resolve():reject(new Error('CesiumJS មិនអាចចាប់ផ្តើមបានទេ។'));
+      script.onerror=()=>reject(new Error('មិនអាចទាញយក CesiumJS បានទេ។'));
+      document.head.appendChild(script);
+    }).catch(error=>{cesiumScriptLoading=null;throw error;});
+    return cesiumScriptLoading;
+  }
   async function init3DMap(){
     if(cesiumViewer)return cesiumViewer;
     if(cesiumLoading)return cesiumLoading;
     if(!cfg.GOOGLE_MAPS_API_KEY)throw new Error('សូមកំណត់ Google Maps API Key និងបើក Map Tiles API ជាមុនសិន។');
-    if(!window.Cesium)throw new Error('មិនអាចផ្ទុក CesiumJS បានទេ។ សូមពិនិត្យការភ្ជាប់អ៊ីនធឺណិត។');
+    await loadCesiumJS();
     cesiumLoading=(async()=>{
       const viewer=new Cesium.Viewer('locationMap3D',{
         globe:false,baseLayer:false,baseLayerPicker:false,geocoder:false,

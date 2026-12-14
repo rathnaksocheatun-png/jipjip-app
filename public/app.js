@@ -137,28 +137,31 @@
   async function init3DMap(){
     if(cesiumViewer)return cesiumViewer;
     if(cesiumLoading)return cesiumLoading;
-    if(!cfg.GOOGLE_MAPS_API_KEY)throw new Error('សូមកំណត់ Google Maps API Key និងបើក Map Tiles API ជាមុនសិន។');
+    if(!cfg.CESIUM_ION_TOKEN)throw new Error('មិនទាន់បានកំណត់ Cesium ion token ក្នុង GitHub Actions Secret ទេ។');
     await loadCesiumJS();
+    Cesium.Ion.defaultAccessToken=cfg.CESIUM_ION_TOKEN;
     cesiumLoading=(async()=>{
       const viewer=new Cesium.Viewer('locationMap3D',{
-        globe:false,baseLayer:false,baseLayerPicker:false,geocoder:false,
+        terrain:Cesium.Terrain.fromWorldTerrain(),
+        baseLayer:false,baseLayerPicker:false,geocoder:false,
         homeButton:false,sceneModePicker:false,navigationHelpButton:false,
         animation:false,timeline:false,fullscreenButton:true,
         infoBox:false,selectionIndicator:false,requestRenderMode:true,
         scene3DOnly:true
       });
       viewer.scene.screenSpaceCameraController.enableCollisionDetection=true;
-      const tileset=await Cesium.Cesium3DTileset.fromUrl(
-        'https://tile.googleapis.com/v1/3dtiles/root.json?key='+encodeURIComponent(cfg.GOOGLE_MAPS_API_KEY),
-        {showCreditsOnScreen:true}
-      );
-      viewer.scene.primitives.add(tileset);
+      const imagery=await Cesium.createWorldImageryAsync({
+        style:Cesium.IonWorldImageryStyle.AERIAL_WITH_LABELS
+      });
+      viewer.imageryLayers.addImageryProvider(imagery);
+      const buildings=await Cesium.createOsmBuildingsAsync();
+      viewer.scene.primitives.add(buildings);
       viewer.camera.flyTo({
         destination:Cesium.Cartesian3.fromDegrees(104.9910,12.5657,180000),
         orientation:{heading:Cesium.Math.toRadians(0),pitch:Cesium.Math.toRadians(-55),roll:0},
         duration:1.5
       });
-      cesiumViewer=viewer;cesiumTileset=tileset;
+      cesiumViewer=viewer;cesiumTileset=buildings;
       render3DLocationMarkers();
       return viewer;
     })().catch(error=>{cesiumLoading=null;throw error;});
@@ -195,7 +198,7 @@
   });
   $('show3DMap').addEventListener('click',async()=>{
     setMapView('3d');
-    $('mapProviderStatus').textContent='កំពុងផ្ទុក Google Photorealistic 3D Tiles...';
+    $('mapProviderStatus').textContent='កំពុងផ្ទុក Cesium 3D Earth, satellite imagery និង OSM Buildings...';
     try{
       const viewer=await init3DMap();
       window.setTimeout(()=>viewer.resize(),150);

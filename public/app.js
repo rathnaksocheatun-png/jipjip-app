@@ -74,6 +74,75 @@
   function friendCard(profile,actions=''){
     return '<div class="friend-item"><div class="friend-info"><strong>'+escapeHtml(friendLabel(profile))+'</strong><small>'+escapeHtml(profile.full_name||'')+(profile.province?' · '+escapeHtml(profile.province):'')+'</small><small>'+escapeHtml(profile.id)+'</small></div><div class="friend-actions">'+actions+'</div></div>';
   }
+
+  let selectedLocation=null,locationMap=null,locationMarker=null,locationSharesLayer=null;
+  let locationFriendsCache=[];
+  function initLocationMap(){
+    if(locationMap||!window.L)return;
+    locationMap=L.map('locationMap').setView([12.5657,104.9910],6);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'}).addTo(locationMap);
+    locationSharesLayer=L.layerGroup().addTo(locationMap);
+  }
+  async function loadLocationFriends(){
+    const box=$('locationFriends');if(!box||!currentUser)return;
+    try{
+      const data=await api('/api/friends');locationFriendsCache=(data.friends||[]).map(x=>x.profile).filter(Boolean);
+      box.innerHTML=locationFriendsCache.map(p=>'<label class="location-friend"><input type="checkbox" value="'+escapeHtml(p.id)+'"><span>'+escapeHtml(friendLabel(p))+'</span></label>').join('')||'<p class="muted tiny">អ្នកមិនទាន់មានមិត្តភក្តិទេ។</p>';
+    }catch(error){box.textContent=error.message;}
+  }
+  async function loadLocationShares(){
+    if(!currentUser)return;
+    const box=$('locationShares');if(!box)return;
+    try{
+      const data=await api('/api/location-shares');const shares=data.shares||[];
+      box.innerHTML=shares.map(x=>{
+        const who=x.mine?'ទីតាំងរបស់អ្នក':(x.owner?.username?'@'+x.owner.username:(x.owner?.full_name||'មិត្តភក្តិ'));
+        const expiry=new Date(x.expires_at).toLocaleString();
+        const mapUrl='https://www.openstreetmap.org/?mlat='+encodeURIComponent(x.latitude)+'&mlon='+encodeURIComponent(x.longitude)+'#map=16/'+encodeURIComponent(x.latitude)+'/'+encodeURIComponent(x.longitude);
+        return '<article class="location-share-item"><div><strong>'+escapeHtml(who)+'</strong><small>'+escapeHtml(x.label||'ទីតាំង')+' · ផុតកំណត់ '+escapeHtml(expiry)+'</small></div><div class="location-share-actions"><a href="'+mapUrl+'" target="_blank" rel="noopener">មើលផែនទី</a>'+(x.mine?'<button class="secondary" data-revoke-location="'+escapeHtml(x.id)+'">បញ្ឈប់</button>':'')+'</div></article>';
+      }).join('')||'<p class="muted tiny">មិនមានទីតាំងសកម្មទេ។</p>';
+      initLocationMap();
+      if(locationSharesLayer){
+        locationSharesLayer.clearLayers();
+        shares.forEach(x=>L.marker([x.latitude,x.longitude]).addTo(locationSharesLayer).bindPopup(escapeHtml(x.mine?'ទីតាំងរបស់អ្នក':(x.owner?.username?'@'+x.owner.username:(x.owner?.full_name||'មិត្តភក្តិ')))));
+        if(shares.length)locationMap.fitBounds(locationSharesLayer.getBounds().pad(0.18));
+      }
+    }catch(error){box.innerHTML='<p class="muted tiny">'+escapeHtml(error.message)+'</p>';}
+  }
+  $('getMyLocation').addEventListener('click',()=>{
+    const status=$('locationStatus');
+    if(!navigator.geolocation){status.textContent='ឧបករណ៍នេះមិនគាំទ្រទីតាំងទេ។';return;}
+    status.textContent='កំពុងស្នើសុំទីតាំង...';
+    navigator.geolocation.getCurrentPosition(position=>{
+      selectedLocation={latitude:position.coords.latitude,longitude:position.coords.longitude};
+      status.textContent='បានជ្រើសរើសទីតាំង។ អ្នកអាចជ្រើសមិត្ត និងចែករំលែកបាន។';
+      $('shareMyLocation').disabled=false;initLocationMap();
+      if(locationMap){if(locationMarker)locationMarker.remove();locationMarker=L.marker([selectedLocation.latitude,selectedLocation.longitude]).addTo(locationMap).bindPopup('ទីតាំងដែលអ្នកបានជ្រើស');locationMap.setView([selectedLocation.latitude,selectedLocation.longitude],15);}
+    },error=>{status.textContent=error.code===1?'អ្នកមិនបានអនុញ្ញាតសិទ្ធិទីតាំងទេ។':'មិនអាចទទួលទីតាំងបានទេ។';},{enableHighAccuracy:true,timeout:15000,maximumAge:0});
+  });
+  $('shareMyLocation').addEventListener('click',async()=>{
+    if(!selectedLocation)return;
+    const recipientIds=[...$('locationFriends').querySelectorAll('input[type="checkbox"]:checked')].map(x=>x.value);
+    if(!recipientIds.length){$('locationStatus').textContent='សូមជ្រើសរើសមិត្តយ៉ាងតិចម្នាក់។';return;}
+    const button=$('shareMyLocation');button.disabled=true;
+    try{
+      await api('/api/location-shares',{method:'POST',body:JSON.stringify({latitude:selectedLocation.latitude,longitude:selectedLocation.longitude,label:$('locationLabel').value.trim(),expiresInMinutes:Number($('locationExpiry').value),recipientIds})});
+      $('locationStatus').textContent='បានចែករំលែកទីតាំងដោយជោគជ័យ។';await loadLocationShares();
+    }catch(error){$('locationStatus').textContent=error.message;}
+    finally{button.disabled=false;}
+  });
+  $('reloadLocations').addEventListener('click',loadLocationShares);
+  $('locationShares').addEventListener('click',async e=>{
+    const button=e.target.closest('[data-revoke-location]');if(!button)return;
+    if(!window.confirm('តើអ្នកចង់បញ្ឈប់ការចែករំលែកទីតាំងនេះមែនទេ?'))return;
+    button.disabled=true;
+    try{await api('/api/location-shares/'+encodeURIComponent(button.dataset.revokeLocation)+'/revoke',{method:'POST'});await loadLocationShares();$('locationStatus').textContent='បានបញ្ឈប់ការចែករំលែកហើយ។';}
+    catch(error){$('locationStatus').textContent=error.message;button.disabled=false;}
+  });
+  $('openMapFeature').addEventListener('click',()=>{
+    $('mapPanel').scrollIntoView({behavior:'smooth',block:'start'});
+    initLocationMap();if(locationMap)window.setTimeout(()=>locationMap.invalidateSize(),250);
+  });
   async function loadFriends(){
     if(!currentUser)return;
     const requestsBox=$('friendRequestsList'),friendsBox=$('friendsList');
@@ -81,6 +150,8 @@
     requestsBox.innerHTML='<p class="muted tiny">កំពុងផ្ទុក...</p>';friendsBox.innerHTML='<p class="muted tiny">កំពុងផ្ទុក...</p>';
     try{
       const [requestsData,friendsData]=await Promise.all([api('/api/friends/requests'),api('/api/friends')]);
+      locationFriendsCache=(friendsData.friends||[]).map(x=>x.profile).filter(Boolean);
+      $('locationFriends').innerHTML=locationFriendsCache.map(p=>'<label class="location-friend"><input type="checkbox" value="'+escapeHtml(p.id)+'"><span>'+escapeHtml(friendLabel(p))+'</span></label>').join('')||'<p class="muted tiny">អ្នកមិនទាន់មានមិត្តភក្តិទេ។</p>';
       const incoming=(requestsData.requests||[]).filter(x=>x.direction==='incoming');
       const outgoing=(requestsData.requests||[]).filter(x=>x.direction==='outgoing');
       requestsBox.innerHTML=[...incoming.map(x=>friendCard(x.profile,'<button class="accept" data-friend-action="accept" data-request-id="'+escapeHtml(x.id)+'">ទទួល</button><button data-friend-action="reject" data-request-id="'+escapeHtml(x.id)+'">បដិសេធ</button>')), ...outgoing.map(x=>friendCard(x.profile,'<span class="tiny muted">បានផ្ញើសំណើ</span>'))].join('')||'<p class="muted tiny">មិនទាន់មានសំណើមិត្តភាពទេ។</p>';

@@ -205,8 +205,10 @@
       render3DLocationMarkers();
       $('mapProviderStatus').textContent='បានបើក 3D Earth View។ អូសដើម្បីបង្វិល និងប្រើម្រាមដៃពីរដើម្បី Zoom។';
     }catch(error){
+      console.error('JiPJiP Cesium 3D initialization failed:',error);
       setMapView('2d');
-      $('mapProviderStatus').textContent=error.message+' កំពុងរក្សាទុក 2D Map ជំនួស។';
+      const detail=error?.message||(typeof error==='string'?error:(error?JSON.stringify(error):'Unknown Cesium error'));
+      $('mapProviderStatus').textContent='បើក 3D Earth មិនបាន៖ '+detail+' កំពុងបង្ហាញ 2D Map ជំនួស។';
     }
   });
   function renderLocationMarkers(){

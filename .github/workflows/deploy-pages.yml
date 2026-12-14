@@ -29,7 +29,7 @@ jobs:
         env:
           CESIUM_ION_TOKEN: ${{ secrets.CESIUM_ION_TOKEN }}
         run: |
-          node -e 'const fs=require("fs"); const token=process.env.CESIUM_ION_TOKEN||""; if(!token) throw new Error("CESIUM_ION_TOKEN GitHub Actions secret is missing"); fs.writeFileSync("public/config.js", "/* Public browser config. Cesium token is restricted to the JiPJiP Pages URL and read-only assets scope. */\\nwindow.JIPJIP_CONFIG = {\\n  API_BASE_URL: \"https://jipjipzs.up.railway.app\",\\n  GOOGLE_MAPS_API_KEY: \"\",\\n  CESIUM_ION_TOKEN: "+JSON.stringify(token)+"\\n};\\n");'
+          node -e 'const fs=require("fs"); const token=process.env.CESIUM_ION_TOKEN||""; if(!token) throw new Error("CESIUM_ION_TOKEN GitHub Actions secret is missing"); fs.writeFileSync("public/config.js", "/* Public browser config. Cesium token is restricted to the JiPJiP Pages URL and read-only assets scope. */\nwindow.JIPJIP_CONFIG = {\n  API_BASE_URL: \"https://jipjipzs.up.railway.app\",\n  GOOGLE_MAPS_API_KEY: \"\",\n  CESIUM_ION_TOKEN: "+JSON.stringify(token)+"\n};\n");'
       - name: Upload frontend
         uses: actions/upload-pages-artifact@v3
         with:

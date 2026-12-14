@@ -219,6 +219,68 @@ app.delete('/api/friends/blocks/:userId',requireAuth,async(req:AuthRequest,res)=
 });
 
 
+
+const createLocationShareSchema=z.object({
+ latitude:z.number().min(-90).max(90),
+ longitude:z.number().min(-180).max(180),
+ label:z.string().trim().max(80).optional(),
+ expiresInMinutes:z.number().int().min(5).max(1440),
+ recipientIds:z.array(z.string().uuid()).min(1).max(20)
+});
+app.get('/api/location-shares',requireAuth,async(req:AuthRequest,res)=>{
+ if(!supabaseAdmin)return res.status(503).json({error:'Backend is not configured'});
+ const uid=req.user!.id,now=new Date().toISOString();
+ const {data:owned,error:ownedError}=await supabaseAdmin.from('location_shares').select('id,owner_id,latitude,longitude,label,expires_at,created_at').eq('owner_id',uid).is('revoked_at',null).gt('expires_at',now).order('created_at',{ascending:false});
+ if(ownedError)return res.status(500).json({error:'Could not load location shares'});
+ const {data:received,error:receivedError}=await supabaseAdmin.from('location_share_recipients').select('share_id').eq('recipient_id',uid);
+ if(receivedError)return res.status(500).json({error:'Could not load shared locations'});
+ const receivedIds=(received||[]).map((x:any)=>x.share_id);
+ let incoming:any[]=[];
+ if(receivedIds.length){
+  const {data,error}=await supabaseAdmin.from('location_shares').select('id,owner_id,latitude,longitude,label,expires_at,created_at').in('id',receivedIds).is('revoked_at',null).gt('expires_at',now);
+  if(error)return res.status(500).json({error:'Could not load shared locations'});
+  incoming=data||[];
+ }
+ const all=[...(owned||[]),...incoming],ownerIds=[...new Set(all.map((x:any)=>x.owner_id))];
+ const {data:profiles,error:profileError}=ownerIds.length?await supabaseAdmin.from('profiles').select('id,username,full_name').in('id',ownerIds):{data:[],error:null};
+ if(profileError)return res.status(500).json({error:'Could not load location owners'});
+ const profileMap=new Map((profiles||[]).map((p:any)=>[p.id,p]));
+ const shares=await Promise.all(all.map(async(x:any)=>{
+  const {data:recipients}=await supabaseAdmin!.from('location_share_recipients').select('recipient_id').eq('share_id',x.id);
+  return {...x,owner:profileMap.get(x.owner_id)||null,recipientIds:(recipients||[]).map((r:any)=>r.recipient_id),mine:x.owner_id===uid};
+ }));
+ return res.json({shares});
+});
+app.post('/api/location-shares',requireAuth,async(req:AuthRequest,res)=>{
+ if(!supabaseAdmin)return res.status(503).json({error:'Backend is not configured'});
+ const parsed=createLocationShareSchema.safeParse(req.body);
+ if(!parsed.success)return res.status(400).json({error:'Invalid location sharing details'});
+ const uid=req.user!.id,input=parsed.data,recipientIds=[...new Set(input.recipientIds)];
+ if(recipientIds.includes(uid))return res.status(400).json({error:'You cannot share with yourself'});
+ const {data:friendships,error:friendError}=await supabaseAdmin.from('friendships').select('user_a,user_b').or(`and(user_a.eq.${uid},user_b.in.(${recipientIds.join(',')})),and(user_b.eq.${uid},user_a.in.(${recipientIds.join(',')}))`);
+ if(friendError)return res.status(500).json({error:'Could not verify friends'});
+ const validFriends=new Set((friendships||[]).map((x:any)=>x.user_a===uid?x.user_b:x.user_a));
+ if(recipientIds.some(id=>!validFriends.has(id)))return res.status(403).json({error:'Location can only be shared with confirmed friends'});
+ const {data:blocks,error:blockError}=await supabaseAdmin.from('blocks').select('blocker_id,blocked_id').or(`and(blocker_id.eq.${uid},blocked_id.in.(${recipientIds.join(',')})),and(blocked_id.eq.${uid},blocker_id.in.(${recipientIds.join(',')}))`);
+ if(blockError)return res.status(500).json({error:'Could not verify privacy settings'});
+ if(blocks?.length)return res.status(403).json({error:'Location sharing is unavailable for one or more selected friends'});
+ const expiresAt=new Date(Date.now()+input.expiresInMinutes*60_000).toISOString();
+ const {data:share,error}=await supabaseAdmin.from('location_shares').insert({owner_id:uid,latitude:input.latitude,longitude:input.longitude,label:input.label||null,expires_at:expiresAt}).select('id,owner_id,latitude,longitude,label,expires_at,created_at').single();
+ if(error||!share)return res.status(500).json({error:'Could not create location share'});
+ const {error:recipientError}=await supabaseAdmin.from('location_share_recipients').insert(recipientIds.map(recipient_id=>({share_id:share.id,recipient_id})));
+ if(recipientError){await supabaseAdmin.from('location_shares').delete().eq('id',share.id).eq('owner_id',uid);return res.status(500).json({error:'Could not save location recipients'});}
+ return res.status(201).json({ok:true,share:{...share,recipientIds,mine:true}});
+});
+app.post('/api/location-shares/:id/revoke',requireAuth,async(req:AuthRequest,res)=>{
+ if(!supabaseAdmin)return res.status(503).json({error:'Backend is not configured'});
+ const id=z.string().uuid().safeParse(req.params.id);
+ if(!id.success)return res.status(400).json({error:'Invalid location share'});
+ const {data,error}=await supabaseAdmin.from('location_shares').update({revoked_at:new Date().toISOString()}).eq('id',id.data).eq('owner_id',req.user!.id).is('revoked_at',null).select('id').maybeSingle();
+ if(error)return res.status(500).json({error:'Could not stop location sharing'});
+ if(!data)return res.status(404).json({error:'Active location share not found'});
+ return res.json({ok:true});
+});
+
 const directChatSchema=z.object({friendId:z.string().uuid()});
 const sendMessageSchema=z.object({body:z.string().trim().min(1).max(4000)});
 

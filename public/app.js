@@ -76,12 +76,74 @@
   }
 
   let selectedLocation=null,locationMap=null,locationMarker=null,locationSharesLayer=null;
-  let locationFriendsCache=[];
-  function initLocationMap(){
-    if(locationMap||!window.L)return;
-    locationMap=L.map('locationMap').setView([12.5657,104.9910],6);
-    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'}).addTo(locationMap);
-    locationSharesLayer=L.layerGroup().addTo(locationMap);
+  let locationFriendsCache=[],locationProvider='none',locationShareMarkers=[],activeLocationShares=[];
+  let googleMapsLoader=null;
+  function loadGoogleMaps(){
+    if(window.google?.maps)return Promise.resolve();
+    if(googleMapsLoader)return googleMapsLoader;
+    googleMapsLoader=new Promise((resolve,reject)=>{
+      const script=document.createElement('script');
+      script.src='https://maps.googleapis.com/maps/api/js?key='+encodeURIComponent(cfg.GOOGLE_MAPS_API_KEY)+'&v=weekly';
+      script.async=true;script.defer=true;
+      script.onload=()=>window.google?.maps?resolve():reject(new Error('Google Maps មិនអាចផ្ទុកបានទេ។'));
+      script.onerror=()=>reject(new Error('មិនអាចភ្ជាប់ Google Maps បានទេ។'));
+      document.head.appendChild(script);
+    });
+    return googleMapsLoader;
+  }
+  async function initLocationMap(){
+    if(locationMap)return locationMap;
+    const status=$('mapProviderStatus');
+    if(cfg.GOOGLE_MAPS_API_KEY){
+      try{
+        await loadGoogleMaps();
+        locationProvider='google';
+        locationMap=new google.maps.Map($('locationMap'),{
+          center:{lat:12.5657,lng:104.9910},zoom:6,
+          mapTypeId:google.maps.MapTypeId.HYBRID,
+          mapTypeControl:false,streetViewControl:false,fullscreenControl:true
+        });
+        status.textContent='បានភ្ជាប់ Google Maps។ អ្នកអាចប្ដូរ Map / Satellite / Hybrid បាន។';
+        renderLocationMarkers();
+        return locationMap;
+      }catch(error){
+        status.textContent=error.message+' កំពុងប្រើផែនទី OpenStreetMap ជំនួសសិន។';
+      }
+    }else{
+      status.textContent='មិនទាន់បញ្ចូល Google Maps API Key ទេ។ កំពុងប្រើ OpenStreetMap ជាបណ្ដោះអាសន្ន។';
+    }
+    if(window.L){
+      locationProvider='osm';
+      locationMap=L.map('locationMap').setView([12.5657,104.9910],6);
+      L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'© OpenStreetMap'}).addTo(locationMap);
+      locationSharesLayer=L.layerGroup().addTo(locationMap);
+      renderLocationMarkers();
+    }
+    return locationMap;
+  }
+  function renderLocationMarkers(){
+    if(!locationMap)return;
+    if(locationProvider==='google'){
+      if(locationMarker)locationMarker.setMap(null);
+      locationShareMarkers.forEach(marker=>marker.setMap(null));locationShareMarkers=[];
+      if(selectedLocation){
+        locationMarker=new google.maps.Marker({position:{lat:selectedLocation.latitude,lng:selectedLocation.longitude},map:locationMap,title:'ទីតាំងដែលអ្នកបានជ្រើស'});
+      }
+      activeLocationShares.forEach(x=>{
+        const marker=new google.maps.Marker({position:{lat:Number(x.latitude),lng:Number(x.longitude)},map:locationMap,title:x.mine?'ទីតាំងរបស់អ្នក':(x.owner?.username?'@'+x.owner.username:(x.owner?.full_name||'មិត្តភក្តិ'))});
+        const info=new google.maps.InfoWindow({content:escapeHtml(marker.getTitle())});
+        marker.addListener('click',()=>info.open({anchor:marker,map:locationMap}));
+        locationShareMarkers.push(marker);
+      });
+    }else if(locationProvider==='osm'&&locationSharesLayer){
+      locationSharesLayer.clearLayers();
+      activeLocationShares.forEach(x=>L.marker([x.latitude,x.longitude]).addTo(locationSharesLayer).bindPopup(escapeHtml(x.mine?'ទីតាំងរបស់អ្នក':(x.owner?.username?'@'+x.owner.username:(x.owner?.full_name||'មិត្តភក្តិ')))));
+      if(selectedLocation){
+        if(locationMarker)locationMarker.remove();
+        locationMarker=L.marker([selectedLocation.latitude,selectedLocation.longitude]).addTo(locationMap).bindPopup('ទីតាំងដែលអ្នកបានជ្រើស');
+      }
+      if(activeLocationShares.length)locationMap.fitBounds(locationSharesLayer.getBounds().pad(0.18));
+    }
   }
   async function loadLocationFriends(){
     const box=$('locationFriends');if(!box||!currentUser)return;
@@ -101,12 +163,8 @@
         const mapUrl='https://www.openstreetmap.org/?mlat='+encodeURIComponent(x.latitude)+'&mlon='+encodeURIComponent(x.longitude)+'#map=16/'+encodeURIComponent(x.latitude)+'/'+encodeURIComponent(x.longitude);
         return '<article class="location-share-item"><div><strong>'+escapeHtml(who)+'</strong><small>'+escapeHtml(x.label||'ទីតាំង')+' · ផុតកំណត់ '+escapeHtml(expiry)+'</small></div><div class="location-share-actions"><a href="'+mapUrl+'" target="_blank" rel="noopener">មើលផែនទី</a>'+(x.mine?'<button class="secondary" data-revoke-location="'+escapeHtml(x.id)+'">បញ្ឈប់</button>':'')+'</div></article>';
       }).join('')||'<p class="muted tiny">មិនមានទីតាំងសកម្មទេ។</p>';
-      initLocationMap();
-      if(locationSharesLayer){
-        locationSharesLayer.clearLayers();
-        shares.forEach(x=>L.marker([x.latitude,x.longitude]).addTo(locationSharesLayer).bindPopup(escapeHtml(x.mine?'ទីតាំងរបស់អ្នក':(x.owner?.username?'@'+x.owner.username:(x.owner?.full_name||'មិត្តភក្តិ')))));
-        if(shares.length)locationMap.fitBounds(locationSharesLayer.getBounds().pad(0.18));
-      }
+      activeLocationShares=shares;
+      if(locationMap)renderLocationMarkers();
     }catch(error){box.innerHTML='<p class="muted tiny">'+escapeHtml(error.message)+'</p>';}
   }
   $('getMyLocation').addEventListener('click',()=>{
@@ -116,8 +174,12 @@
     navigator.geolocation.getCurrentPosition(position=>{
       selectedLocation={latitude:position.coords.latitude,longitude:position.coords.longitude};
       status.textContent='បានជ្រើសរើសទីតាំង។ អ្នកអាចជ្រើសមិត្ត និងចែករំលែកបាន។';
-      $('shareMyLocation').disabled=false;initLocationMap();
-      if(locationMap){if(locationMarker)locationMarker.remove();locationMarker=L.marker([selectedLocation.latitude,selectedLocation.longitude]).addTo(locationMap).bindPopup('ទីតាំងដែលអ្នកបានជ្រើស');locationMap.setView([selectedLocation.latitude,selectedLocation.longitude],15);}
+      $('shareMyLocation').disabled=false;
+      initLocationMap().then(map=>{
+        if(!map)return;
+        if(locationProvider==='google')map.setCenter({lat:selectedLocation.latitude,lng:selectedLocation.longitude});
+        map.setZoom(15);renderLocationMarkers();
+      });
     },error=>{status.textContent=error.code===1?'អ្នកមិនបានអនុញ្ញាតសិទ្ធិទីតាំងទេ។':'មិនអាចទទួលទីតាំងបានទេ។';},{enableHighAccuracy:true,timeout:15000,maximumAge:0});
   });
   $('shareMyLocation').addEventListener('click',async()=>{
@@ -139,9 +201,25 @@
     try{await api('/api/location-shares/'+encodeURIComponent(button.dataset.revokeLocation)+'/revoke',{method:'POST'});await loadLocationShares();$('locationStatus').textContent='បានបញ្ឈប់ការចែករំលែកហើយ។';}
     catch(error){$('locationStatus').textContent=error.message;button.disabled=false;}
   });
+  $('mapTypeSelect').addEventListener('change',e=>{
+    const type=e.target.value;
+    if(locationProvider!=='google'||!locationMap){
+      $('mapProviderStatus').textContent='សូមកំណត់ Google Maps API Key ជាមុនសិន ដើម្បីប្រើប្រភេទផែនទីនេះ។';
+      e.target.value='roadmap';return;
+    }
+    const types={roadmap:google.maps.MapTypeId.ROADMAP,satellite:google.maps.MapTypeId.SATELLITE,hybrid:google.maps.MapTypeId.HYBRID};
+    locationMap.setMapTypeId(types[type]||google.maps.MapTypeId.HYBRID);
+  });
   $('openMapFeature').addEventListener('click',()=>{
     $('mapPanel').scrollIntoView({behavior:'smooth',block:'start'});
-    initLocationMap();if(locationMap)window.setTimeout(()=>locationMap.invalidateSize(),250);
+    initLocationMap().then(map=>{
+      if(!map)return;
+      window.setTimeout(()=>{
+        if(locationProvider==='osm')map.invalidateSize();
+        else if(locationProvider==='google')google.maps.event.trigger(map,'resize');
+        renderLocationMarkers();
+      },250);
+    });
   });
   async function loadFriends(){
     if(!currentUser)return;

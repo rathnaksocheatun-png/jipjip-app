@@ -77,7 +77,7 @@
 
   let selectedLocation=null,locationMap=null,locationMarker=null,locationSharesLayer=null;
   let locationFriendsCache=[],locationProvider='none',locationShareMarkers=[],activeLocationShares=[];
-  let googleMapsLoader=null;
+  let googleMapsLoader=null,cesiumViewer=null,cesiumTileset=null,cesiumLoading=null,activeMapView="2d";
   function loadGoogleMaps(){
     if(window.google?.maps)return Promise.resolve();
     if(googleMapsLoader)return googleMapsLoader;
@@ -121,6 +121,78 @@
     }
     return locationMap;
   }
+  async function init3DMap(){
+    if(cesiumViewer)return cesiumViewer;
+    if(cesiumLoading)return cesiumLoading;
+    if(!cfg.GOOGLE_MAPS_API_KEY)throw new Error('សូមកំណត់ Google Maps API Key និងបើក Map Tiles API ជាមុនសិន។');
+    if(!window.Cesium)throw new Error('មិនអាចផ្ទុក CesiumJS បានទេ។ សូមពិនិត្យការភ្ជាប់អ៊ីនធឺណិត។');
+    cesiumLoading=(async()=>{
+      const viewer=new Cesium.Viewer('locationMap3D',{
+        globe:false,baseLayer:false,baseLayerPicker:false,geocoder:false,
+        homeButton:false,sceneModePicker:false,navigationHelpButton:false,
+        animation:false,timeline:false,fullscreenButton:true,
+        infoBox:false,selectionIndicator:false,requestRenderMode:true,
+        scene3DOnly:true
+      });
+      viewer.scene.screenSpaceCameraController.enableCollisionDetection=true;
+      const tileset=await Cesium.Cesium3DTileset.fromUrl(
+        'https://tile.googleapis.com/v1/3dtiles/root.json?key='+encodeURIComponent(cfg.GOOGLE_MAPS_API_KEY),
+        {showCreditsOnScreen:true}
+      );
+      viewer.scene.primitives.add(tileset);
+      viewer.camera.flyTo({
+        destination:Cesium.Cartesian3.fromDegrees(104.9910,12.5657,180000),
+        orientation:{heading:Cesium.Math.toRadians(0),pitch:Cesium.Math.toRadians(-55),roll:0},
+        duration:1.5
+      });
+      cesiumViewer=viewer;cesiumTileset=tileset;
+      render3DLocationMarkers();
+      return viewer;
+    })().catch(error=>{cesiumLoading=null;throw error;});
+    return cesiumLoading;
+  }
+  function render3DLocationMarkers(){
+    if(!cesiumViewer)return;
+    cesiumViewer.entities.removeAll();
+    const addPoint=(lat,lng,label,color)=>{
+      cesiumViewer.entities.add({
+        position:Cesium.Cartesian3.fromDegrees(Number(lng),Number(lat),30),
+        point:{pixelSize:12,color,outlineColor:Cesium.Color.WHITE,outlineWidth:2,heightReference:Cesium.HeightReference.CLAMP_TO_GROUND},
+        label:{text:label,font:'14px sans-serif',fillColor:Cesium.Color.WHITE,outlineColor:Cesium.Color.BLACK,outlineWidth:3,style:Cesium.LabelStyle.FILL_AND_OUTLINE,verticalOrigin:Cesium.VerticalOrigin.BOTTOM,pixelOffset:new Cesium.Cartesian2(0,-14),disableDepthTestDistance:Number.POSITIVE_INFINITY}
+      });
+    };
+    if(selectedLocation)addPoint(selectedLocation.latitude,selectedLocation.longitude,'ទីតាំងដែលអ្នកបានជ្រើស',Cesium.Color.DODGERBLUE);
+    activeLocationShares.forEach(x=>addPoint(x.latitude,x.longitude,x.mine?'ទីតាំងរបស់អ្នក':(x.owner?.username?'@'+x.owner.username:(x.owner?.full_name||'មិត្តភក្តិ')),Cesium.Color.LIME));
+  }
+  function setMapView(view){
+    activeMapView=view;
+    const is3D=view==='3d';
+    $('locationMap').classList.toggle('hidden',is3D);
+    $('locationMap3D').classList.toggle('hidden',!is3D);
+    $('mapTypeControl').classList.toggle('hidden',is3D);
+    $('show2DMap').classList.toggle('active',!is3D);
+    $('show3DMap').classList.toggle('active',is3D);
+    $('show2DMap').setAttribute('aria-pressed',String(!is3D));
+    $('show3DMap').setAttribute('aria-pressed',String(is3D));
+  }
+  $('show2DMap').addEventListener('click',()=>{
+    setMapView('2d');
+    $('mapProviderStatus').textContent='កំពុងបង្ហាញផែនទី 2D។';
+    initLocationMap().then(map=>{if(locationProvider==='osm')map?.invalidateSize();else if(locationProvider==='google'&&map)google.maps.event.trigger(map,'resize');renderLocationMarkers();}).catch(error=>$('mapProviderStatus').textContent=error.message);
+  });
+  $('show3DMap').addEventListener('click',async()=>{
+    setMapView('3d');
+    $('mapProviderStatus').textContent='កំពុងផ្ទុក Google Photorealistic 3D Tiles...';
+    try{
+      const viewer=await init3DMap();
+      window.setTimeout(()=>viewer.resize(),150);
+      render3DLocationMarkers();
+      $('mapProviderStatus').textContent='បានបើក 3D Earth View។ អូសដើម្បីបង្វិល និងប្រើម្រាមដៃពីរដើម្បី Zoom។';
+    }catch(error){
+      setMapView('2d');
+      $('mapProviderStatus').textContent=error.message+' កំពុងរក្សាទុក 2D Map ជំនួស។';
+    }
+  });
   function renderLocationMarkers(){
     if(!locationMap)return;
     if(locationProvider==='google'){
@@ -165,6 +237,7 @@
       }).join('')||'<p class="muted tiny">មិនមានទីតាំងសកម្មទេ។</p>';
       activeLocationShares=shares;
       if(locationMap)renderLocationMarkers();
+      if(cesiumViewer)render3DLocationMarkers();
     }catch(error){box.innerHTML='<p class="muted tiny">'+escapeHtml(error.message)+'</p>';}
   }
   $('getMyLocation').addEventListener('click',()=>{
@@ -179,6 +252,7 @@
         if(!map)return;
         if(locationProvider==='google')map.setCenter({lat:selectedLocation.latitude,lng:selectedLocation.longitude});
         map.setZoom(15);renderLocationMarkers();
+        if(cesiumViewer){cesiumViewer.camera.flyTo({destination:Cesium.Cartesian3.fromDegrees(selectedLocation.longitude,selectedLocation.latitude,1800),duration:1.2});render3DLocationMarkers();}
       });
     },error=>{status.textContent=error.code===1?'អ្នកមិនបានអនុញ្ញាតសិទ្ធិទីតាំងទេ។':'មិនអាចទទួលទីតាំងបានទេ។';},{enableHighAccuracy:true,timeout:15000,maximumAge:0});
   });
@@ -212,6 +286,7 @@
   });
   $('openMapFeature').addEventListener('click',()=>{
     $('mapPanel').scrollIntoView({behavior:'smooth',block:'start'});
+    setMapView('2d');
     initLocationMap().then(map=>{
       if(!map)return;
       window.setTimeout(()=>{

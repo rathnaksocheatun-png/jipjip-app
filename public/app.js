@@ -110,7 +110,9 @@
         status.textContent=error.message+' កំពុងប្រើផែនទី OpenStreetMap ជំនួសសិន។';
       }
     }else{
-      status.textContent='មិនទាន់បញ្ចូល Google Maps API Key ទេ។ កំពុងប្រើ OpenStreetMap ជាបណ្ដោះអាសន្ន។';$('mapTypeSelect').value='roadmap';
+      status.textContent='កំពុងប្រើ OpenStreetMap 2D។ សម្រាប់ 3D Earth សូមជ្រើសរើសប៊ូតុង 3D Earth View។';
+      $('mapTypeControl').classList.add('hidden');
+      $('mapTypeSelect').value='roadmap';
     }
     if(window.L){
       locationProvider='osm';
@@ -153,14 +155,25 @@
         scene3DOnly:true
       });
       viewer.scene.screenSpaceCameraController.enableCollisionDetection=true;
+      let imageryLoaded=false;
       cesiumStage='loading satellite imagery';
-      const imagery=await Cesium.createWorldImageryAsync({
-        style:Cesium.IonWorldImageryStyle.AERIAL_WITH_LABELS
-      });
-      viewer.imageryLayers.addImageryProvider(imagery);
+      try{
+        const imagery=await Cesium.createWorldImageryAsync({
+          style:Cesium.IonWorldImageryStyle.AERIAL_WITH_LABELS
+        });
+        viewer.imageryLayers.addImageryProvider(imagery);
+        imageryLoaded=true;
+      }catch(imageryError){
+        console.warn('Cesium satellite imagery unavailable; keeping 3D globe active:',imageryError);
+      }
       cesiumStage='loading 3D buildings';
-      const buildings=await Cesium.createOsmBuildingsAsync();
-      viewer.scene.primitives.add(buildings);
+      let buildings=null;
+      try{
+        buildings=await Cesium.createOsmBuildingsAsync();
+        viewer.scene.primitives.add(buildings);
+      }catch(buildingError){
+        console.warn('Cesium OSM 3D buildings unavailable:',buildingError);
+      }
       cesiumStage='positioning camera';
       viewer.camera.flyTo({
         destination:Cesium.Cartesian3.fromDegrees(104.9910,12.5657,180000),
@@ -170,6 +183,7 @@
       cesiumViewer=viewer;cesiumTileset=buildings;
       render3DLocationMarkers();
       cesiumStage='ready';
+      viewer.__jipjipImageryLoaded=imageryLoaded;
       return viewer;
     })().catch(error=>{cesiumLoading=null;throw error;});
     return cesiumLoading;
@@ -304,7 +318,7 @@
   $('mapTypeSelect').addEventListener('change',e=>{
     const type=e.target.value;
     if(locationProvider!=='google'||!locationMap){
-      $('mapProviderStatus').textContent='សូមកំណត់ Google Maps API Key ជាមុនសិន ដើម្បីប្រើប្រភេទផែនទីនេះ។';
+      $('mapProviderStatus').textContent='ប្រភេទផែនទី Satellite/Hybrid របស់ Google មិនបានបើកទេ។ សូមប្រើ 3D Earth View សម្រាប់ទិដ្ឋភាព 3D។';
       e.target.value='roadmap';return;
     }
     const types={roadmap:google.maps.MapTypeId.ROADMAP,satellite:google.maps.MapTypeId.SATELLITE,hybrid:google.maps.MapTypeId.HYBRID};
